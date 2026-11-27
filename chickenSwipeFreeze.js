@@ -1,16 +1,17 @@
 (function () {
   "use strict";
 
-  // Keep the clock state private to this closure; do not publish dateNowValue
-  // or any helper variables on window.
+  // Keep the clock state private. dateNowValue is the speed multiplier,
+  // not a timestamp: 1 = normal, 0.5 = half speed, 2 = double speed.
   const originalDateNow = Date.now.bind(Date);
   const SWIPE_UP_THRESHOLD_PX = 30;
+  const DEFAULT_SPEED = 0.259999999990;
 
   let frozen = false;
   let touchStartY = null;
-  let speed = 1;
-  let dateNowValue = originalDateNow();
-  let lastRealNow = dateNowValue;
+  let dateNowValue = DEFAULT_SPEED;
+  let virtualNow = originalDateNow();
+  let lastRealNow = virtualNow;
 
   function advanceClock() {
     const realNow = originalDateNow();
@@ -18,10 +19,10 @@
     lastRealNow = realNow;
 
     if (!frozen) {
-      dateNowValue += elapsed * speed;
+      virtualNow += elapsed * dateNowValue;
     }
 
-    return Math.floor(dateNowValue);
+    return Math.floor(virtualNow);
   }
 
   Date.now = function () {
@@ -39,15 +40,17 @@
     window.addEventListener("load", freezeAfterLoad, { once: true });
   }
 
-  // Use the extension's existing speed setting (1 = normal, 2 = 2x,
-  // 0.5 = half speed, 0 = stopped). Re-anchor before changing the rate.
+  // Read the extension's existing speed setting. A valid zero is preserved
+  // as a stopped clock; missing or invalid values use the fallback speed.
   window.addEventListener("message", function (event) {
     const data = event && event.data;
     if (!data || data.command !== "setSpeedConfig" || !data.config) return;
 
     advanceClock();
-    const nextSpeed = Number(data.config.speed);
-    speed = Number.isFinite(nextSpeed) && nextSpeed >= 0 ? nextSpeed : 1;
+    const configuredSpeed = Number(data.config.speed);
+    dateNowValue = Number.isFinite(configuredSpeed) && configuredSpeed >= 0
+      ? configuredSpeed
+      : DEFAULT_SPEED;
   });
 
   window.addEventListener("touchstart", function (event) {
