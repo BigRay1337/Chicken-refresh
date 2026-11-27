@@ -19,7 +19,7 @@
 
     if (!frozen) {
       // Preserve the negative dateNowValue speed behavior.
-      virtualNow -= elapsed * dateNowValue;
+      virtualNow += elapsed * -dateNowValue;
     }
 
     return Math.floor(virtualNow);
