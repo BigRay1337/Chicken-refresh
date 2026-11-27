@@ -25,13 +25,29 @@
     // Session storage may be unavailable in restricted browsing contexts.
   }
 
-  function setRequestAnimationFrameEnabled(enabled) {
-    if (!latestConfig) return;
-    const nextConfig = Object.assign({}, latestConfig, {
-      cbRequestAnimationFrameChecked: enabled
-    });
+  function postSpeedConfig(changes) {
+    // Always send a complete-enough config, even if the popup/content script
+    // has not delivered its first config yet. This prevents missed Date.now
+    // transitions when the user swipes immediately after the page opens.
+    const baseConfig = latestConfig || {
+      speed: 0,
+      cbSetIntervalChecked: true,
+      cbSetTimeoutChecked: false,
+      cbPerformanceNowChecked: false,
+      cbDateNowChecked: true,
+      cbRequestAnimationFrameChecked: true
+    };
+    const nextConfig = Object.assign({}, baseConfig, changes);
     latestConfig = nextConfig;
     window.postMessage({ command: "setSpeedConfig", config: nextConfig }, "*");
+  }
+
+  function setRequestAnimationFrameEnabled(enabled) {
+    postSpeedConfig({ cbRequestAnimationFrameChecked: enabled });
+  }
+
+  function setDateNowEnabled(enabled) {
+    postSpeedConfig({ cbDateNowChecked: enabled });
   }
 
   let touchStartY = null;
@@ -206,14 +222,11 @@
       // The current-page enable still works if session storage is unavailable.
     }
 
-    if (latestConfig) {
-      const swipeConfig = Object.assign({}, latestConfig, {
-        cbDateNowChecked: false,
-        cbRequestAnimationFrameChecked: false
-      });
-      latestConfig = swipeConfig;
-      window.postMessage({ command: "setSpeedConfig", config: swipeConfig }, "*");
-    }
+    // Release Date.now immediately on swipe-up and disable RAF for refresh.
+    postSpeedConfig({
+      cbDateNowChecked: false,
+      cbRequestAnimationFrameChecked: false
+    });
 
     // A swipe of at least 30 px refreshes the website after the config is set.
     refreshCheckActive = true;
@@ -251,19 +264,11 @@
       setRequestAnimationFrameEnabled(true);
       rafRefreshPending = false;
 
-      if (latestConfig) {
-        const disabledConfig = Object.assign({}, latestConfig, {
-          cbDateNowChecked: false
-        });
-        latestConfig = disabledConfig;
-        window.postMessage({ command: "setSpeedConfig", config: disabledConfig }, "*");
-
-        const enabledConfig = Object.assign({}, disabledConfig, {
-          cbDateNowChecked: true
-        });
-        latestConfig = enabledConfig;
-        window.postMessage({ command: "setSpeedConfig", config: enabledConfig }, "*");
-      }
+      // Explicit false -> true transition after the refreshed document is
+      // loaded, quiet, and has no tracked requests remaining. Final state true
+      // means Date.now is frozen again.
+      setDateNowEnabled(false);
+      setDateNowEnabled(true);
       refreshCheckActive = false;
       return;
     }
