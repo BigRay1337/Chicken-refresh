@@ -19,7 +19,7 @@
     lastRealNow = realNow;
 
     if (!frozen) {
-      virtualNow += elapsed * -dateNowValue;
+      virtualNow -= elapsed * dateNowValue;
     }
 
     return Math.floor(virtualNow);
