@@ -1,8 +1,8 @@
-// Detect the game's upward-swipe refresh gesture. Keep Date.now enabled while
+// Detect a stationary screen tap (0-pixel tap) to refresh the game. Keep Date.now enabled while
 // the refresh produces network/DOM activity, then disable it after requests
 // finish and the page has been quiet. This does not reload the browser tab.
 (function () {
-  const SWIPE_UP_THRESHOLD_PX = 0;
+  const TAP_MOVE_TOLERANCE_PX = 8;
   const QUIET_WINDOW_MS = 750;
   const MIN_REFRESH_WINDOW_MS = 750;
   const CHECK_INTERVAL_MS = 50;
@@ -34,7 +34,7 @@
     window.postMessage({ command: "setSpeedConfig", config: nextConfig }, "*");
   }
 
-  let touchStartY = null;
+  let touchStartPoint = null;
   let refreshCheckActive = rafRefreshPending;
   let refreshActivitySeen = rafRefreshPending;
   let pendingRequests = 0;
@@ -175,29 +175,34 @@
 
   window.addEventListener("touchstart", function (event) {
     if (!event.touches || event.touches.length !== 1) {
-      touchStartY = null;
+      touchStartPoint = null;
       return;
     }
-    touchStartY = event.touches[0].clientY;
+    touchStartPoint = {
+      x: event.touches[0].clientX,
+      y: event.touches[0].clientY
+    };
   }, { capture: true, passive: true });
 
-  // Bubble phase lets the game's touchend handler initiate its refresh first.
+  // Bubble phase lets the game's touchend handler finish before tap refresh runs.
   window.addEventListener("touchend", function (event) {
-    if (touchStartY === null || !event.changedTouches || !event.changedTouches.length) {
-      touchStartY = null;
+    if (touchStartPoint === null || !event.changedTouches || !event.changedTouches.length) {
+      touchStartPoint = null;
       return;
     }
 
-    const swipeUpDistance = touchStartY - event.changedTouches[0].clientY;
-    touchStartY = null;
+    const touchEnd = event.changedTouches[0];
+    const deltaX = touchEnd.clientX - touchStartPoint.x;
+    const deltaY = touchEnd.clientY - touchStartPoint.y;
+    const tapMovement = Math.hypot(deltaX, deltaY);
+    touchStartPoint = null;
 
-    if (swipeUpDistance < SWIPE_UP_THRESHOLD_PX || refreshCheckActive) {
+    // Only a stationary tap counts; movement beyond the tolerance is a swipe.
+    if (tapMovement > TAP_MOVE_TOLERANCE_PX || refreshCheckActive) {
       return;
     }
 
-    // Record the 30 px swipe. RAF stays unfrozen during document loading,
-    // is enabled after the refreshed document's load event and stays enabled
-    // when refresh activity has settled.
+    // A tap starts the game refresh. Keep the existing refresh lifecycle.
     rafRefreshPending = true;
     refreshPageLoaded = false;
     try {
@@ -207,15 +212,14 @@
     }
 
     if (latestConfig) {
-      const swipeConfig = Object.assign({}, latestConfig, {
+      const tapConfig = Object.assign({}, latestConfig, {
         cbDateNowChecked: false,
         cbRequestAnimationFrameChecked: false
       });
-      latestConfig = swipeConfig;
-      window.postMessage({ command: "setSpeedConfig", config: swipeConfig }, "*");
+      latestConfig = tapConfig;
+      window.postMessage({ command: "setSpeedConfig", config: tapConfig }, "*");
     }
 
-    // A swipe of at least 30 px refreshes the website after the config is set.
     refreshCheckActive = true;
     nativeSetTimeout(function () {
       window.location.reload();
@@ -225,8 +229,6 @@
     refreshStartedAt = nativeDateNow();
     lastActivityAt = refreshStartedAt;
 
-    // Let the current touch event dispatch finish before checking for refresh
-    // activity. If the document is still loading, wait for its load event too.
     nativeSetTimeout(checkRefreshCompletion, 0);
   }, { capture: false, passive: true });
 
