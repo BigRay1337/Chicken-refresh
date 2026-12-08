@@ -1,8 +1,8 @@
-// Refresh the game only after Performance is enabled and the user makes an
-// exact zero-movement tap. Date.now is unfrozen (cbDateNowChecked=false) for
-// that refresh and remains unfrozen after the document reloads.
+// Detect the game's upward-swipe refresh gesture. Keep Date.now enabled while
+// the refresh produces network/DOM activity, then disable it after requests
+// finish and the page has been quiet. This does not reload the browser tab.
 (function () {
-  const TAP_MOVEMENT_THRESHOLD_PX = 0;
+  const SWIPE_UP_THRESHOLD_PX = 0;
   const QUIET_WINDOW_MS = 750;
   const MIN_REFRESH_WINDOW_MS = 750;
   const CHECK_INTERVAL_MS = 50;
@@ -14,36 +14,26 @@
   const NativeXHR = window.XMLHttpRequest;
 
   let latestConfig = null;
-  let performanceEnabled = false;
   let rafRefreshPending = false;
-  let restoreRefreshConfig = false;
   let refreshPageLoaded = document.readyState === "complete";
   const RAF_REFRESH_SESSION_KEY = "__chicken_raf_refresh_pending";
 
   try {
     rafRefreshPending = sessionStorage.getItem(RAF_REFRESH_SESSION_KEY) === "1";
-    restoreRefreshConfig = rafRefreshPending;
     if (rafRefreshPending) sessionStorage.removeItem(RAF_REFRESH_SESSION_KEY);
   } catch (error) {
     // Session storage may be unavailable in restricted browsing contexts.
   }
 
-  function updateSpeedConfig(changes) {
+  function setRequestAnimationFrameEnabled(enabled) {
     if (!latestConfig) return;
-    const nextConfig = Object.assign({}, latestConfig, changes);
+    const nextConfig = Object.assign({}, latestConfig, {
+      cbRequestAnimationFrameChecked: enabled
+    });
     latestConfig = nextConfig;
     window.postMessage({ command: "setSpeedConfig", config: nextConfig }, "*");
   }
 
-  function setDateNowChecked(enabled) {
-    updateSpeedConfig({ cbDateNowChecked: enabled });
-  }
-
-  function setRequestAnimationFrameEnabled(enabled) {
-    updateSpeedConfig({ cbRequestAnimationFrameChecked: enabled });
-  }
-
-  let touchStartX = null;
   let touchStartY = null;
   let refreshCheckActive = rafRefreshPending;
   let refreshActivitySeen = rafRefreshPending;
@@ -161,26 +151,6 @@
     const data = event && event.data;
     if (data && data.command === "setSpeedConfig" && data.config) {
       latestConfig = data.config;
-
-      // contentScript.js starts with default settings after a document reload.
-      // Restore the Performance-on / Date.now-unfrozen state for this one
-      // pending refresh before accepting the defaults as the active settings.
-      if (restoreRefreshConfig) {
-        restoreRefreshConfig = false;
-        performanceEnabled = true;
-        updateSpeedConfig({
-          cbPerformanceNowChecked: true,
-          cbDateNowChecked: false
-        });
-      } else {
-        performanceEnabled = data.config.cbPerformanceNowChecked === true;
-
-        // Performance OFF must leave Date.now frozen and must never refresh.
-        if (!performanceEnabled && data.config.cbDateNowChecked !== true) {
-          setDateNowChecked(true);
-        }
-      }
-
       if (rafRefreshPending) {
         // Keep RAF unfrozen during document initialization. Enable it only
         // after load, including when the config arrives after the load event.
@@ -194,7 +164,7 @@
     if (rafRefreshPending) {
       setRequestAnimationFrameEnabled(true);
       // Begin checking on the refreshed document, not the document that
-      // received the tap (which is replaced by location.reload()).
+      // received the swipe (which is replaced by location.reload()).
       refreshCheckActive = true;
       refreshActivitySeen = true;
       refreshStartedAt = nativeDateNow();
@@ -205,65 +175,59 @@
 
   window.addEventListener("touchstart", function (event) {
     if (!event.touches || event.touches.length !== 1) {
-      touchStartX = null;
       touchStartY = null;
       return;
     }
-    touchStartX = event.touches[0].clientX;
     touchStartY = event.touches[0].clientY;
   }, { capture: true, passive: true });
 
-  // A zero-movement tap is the only refresh trigger. A swipe never refreshes.
+  // Bubble phase lets the game's touchend handler initiate its refresh first.
   window.addEventListener("touchend", function (event) {
-    if (
-      touchStartX === null ||
-      touchStartY === null ||
-      !event.changedTouches ||
-      event.changedTouches.length !== 1
-    ) {
-      touchStartX = null;
+    if (touchStartY === null || !event.changedTouches || !event.changedTouches.length) {
       touchStartY = null;
       return;
     }
 
-    const deltaX = Math.abs(event.changedTouches[0].clientX - touchStartX);
-    const deltaY = Math.abs(event.changedTouches[0].clientY - touchStartY);
-    touchStartX = null;
+    const swipeUpDistance = touchStartY - event.changedTouches[0].clientY;
     touchStartY = null;
 
-    if (
-      !performanceEnabled ||
-      deltaX > TAP_MOVEMENT_THRESHOLD_PX ||
-      deltaY > TAP_MOVEMENT_THRESHOLD_PX ||
-      refreshCheckActive
-    ) {
+    if (swipeUpDistance < SWIPE_UP_THRESHOLD_PX || refreshCheckActive) {
       return;
     }
 
-    // Arm the refresh only after Performance is already ON and a true 0 px
-    // tap occurs. Persist the pending state so the new document restores
-    // Performance ON and Date.now unfrozen after contentScript initializes.
+    // Record the 30 px swipe. RAF stays unfrozen during document loading,
+    // is enabled after the refreshed document's load event and stays enabled
+    // when refresh activity has settled.
     rafRefreshPending = true;
     refreshPageLoaded = false;
     try {
       sessionStorage.setItem(RAF_REFRESH_SESSION_KEY, "1");
     } catch (error) {
-      // Continue without session storage if it is unavailable.
+      // The current-page enable still works if session storage is unavailable.
     }
 
+    if (latestConfig) {
+      const swipeConfig = Object.assign({}, latestConfig, {
+        cbDateNowChecked: false,
+        cbRequestAnimationFrameChecked: false
+      });
+      latestConfig = swipeConfig;
+      window.postMessage({ command: "setSpeedConfig", config: swipeConfig }, "*");
+    }
+
+    // A swipe of at least 30 px refreshes the website after the config is set.
     refreshCheckActive = true;
+    nativeSetTimeout(function () {
+      window.location.reload();
+    }, 50);
+
     refreshActivitySeen = false;
     refreshStartedAt = nativeDateNow();
     lastActivityAt = refreshStartedAt;
 
-    updateSpeedConfig({
-      cbDateNowChecked: false,
-      cbRequestAnimationFrameChecked: false
-    });
-
-    nativeSetTimeout(function () {
-      window.location.reload();
-    }, 0);
+    // Let the current touch event dispatch finish before checking for refresh
+    // activity. If the document is still loading, wait for its load event too.
+    nativeSetTimeout(checkRefreshCompletion, 0);
   }, { capture: false, passive: true });
 
   function checkRefreshCompletion() {
@@ -287,6 +251,19 @@
       setRequestAnimationFrameEnabled(true);
       rafRefreshPending = false;
 
+      if (latestConfig) {
+        const disabledConfig = Object.assign({}, latestConfig, {
+          cbDateNowChecked: false
+        });
+        latestConfig = disabledConfig;
+        window.postMessage({ command: "setSpeedConfig", config: disabledConfig }, "*");
+
+        const enabledConfig = Object.assign({}, disabledConfig, {
+          cbDateNowChecked: true
+        });
+        latestConfig = enabledConfig;
+        window.postMessage({ command: "setSpeedConfig", config: enabledConfig }, "*");
+      }
       refreshCheckActive = false;
       return;
     }
@@ -297,3 +274,5 @@
     nativeSetTimeout(checkRefreshCompletion, CHECK_INTERVAL_MS);
   }
 })();
+
+
