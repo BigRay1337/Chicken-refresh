@@ -198,11 +198,17 @@
     touchStartPoint = null;
 
     // Only a stationary tap counts; movement beyond the tolerance is a swipe.
-    if (tapMovement > TAP_MOVE_TOLERANCE_PX || refreshCheckActive) {
+    // Performance must be enabled before a tap can start any refresh.
+    if (
+      tapMovement > TAP_MOVE_TOLERANCE_PX ||
+      refreshCheckActive ||
+      !latestConfig ||
+      latestConfig.cbPerformanceNowChecked !== true
+    ) {
       return;
     }
 
-    // A tap starts the game refresh. Keep the existing refresh lifecycle.
+    // A tap starts the game refresh only while Performance is enabled.
     rafRefreshPending = true;
     refreshPageLoaded = false;
     try {
