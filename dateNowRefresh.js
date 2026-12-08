@@ -228,6 +228,18 @@
 
     refreshCheckActive = true;
     nativeSetTimeout(function () {
+      // Re-check the live toggle immediately before reloading. If Performance
+      // was switched off after the tap, cancel the pending refresh.
+      if (!latestConfig || latestConfig.cbPerformanceNowChecked !== true) {
+        rafRefreshPending = false;
+        refreshCheckActive = false;
+        try {
+          sessionStorage.removeItem(RAF_REFRESH_SESSION_KEY);
+        } catch (error) {
+          // Session storage may be unavailable.
+        }
+        return;
+      }
       window.location.reload();
     }, 50);
 
