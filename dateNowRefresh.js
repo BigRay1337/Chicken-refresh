@@ -1,6 +1,6 @@
-// Detect the game's upward-swipe refresh gesture. Keep Date.now enabled while
-// the refresh produces network/DOM activity, then disable it after requests
-// finish and the page has been quiet. This does not reload the browser tab.
+// Refresh the game only after Performance is enabled and the user makes an
+// exact zero-movement tap. Date.now is unfrozen (cbDateNowChecked=false) for
+// that refresh and remains unfrozen after the document reloads.
 (function () {
   const TAP_MOVEMENT_THRESHOLD_PX = 0;
   const QUIET_WINDOW_MS = 750;
@@ -16,11 +16,13 @@
   let latestConfig = null;
   let performanceEnabled = false;
   let rafRefreshPending = false;
+  let restoreRefreshConfig = false;
   let refreshPageLoaded = document.readyState === "complete";
   const RAF_REFRESH_SESSION_KEY = "__chicken_raf_refresh_pending";
 
   try {
     rafRefreshPending = sessionStorage.getItem(RAF_REFRESH_SESSION_KEY) === "1";
+    restoreRefreshConfig = rafRefreshPending;
     if (rafRefreshPending) sessionStorage.removeItem(RAF_REFRESH_SESSION_KEY);
   } catch (error) {
     // Session storage may be unavailable in restricted browsing contexts.
@@ -159,11 +161,24 @@
     const data = event && event.data;
     if (data && data.command === "setSpeedConfig" && data.config) {
       latestConfig = data.config;
-      performanceEnabled = data.config.cbPerformanceNowChecked === true;
 
-      // Performance OFF must leave Date.now enabled and must never refresh.
-      if (!performanceEnabled && data.config.cbDateNowChecked !== true) {
-        setDateNowChecked(true);
+      // contentScript.js starts with default settings after a document reload.
+      // Restore the Performance-on / Date.now-unfrozen state for this one
+      // pending refresh before accepting the defaults as the active settings.
+      if (restoreRefreshConfig) {
+        restoreRefreshConfig = false;
+        performanceEnabled = true;
+        updateSpeedConfig({
+          cbPerformanceNowChecked: true,
+          cbDateNowChecked: false
+        });
+      } else {
+        performanceEnabled = data.config.cbPerformanceNowChecked === true;
+
+        // Performance OFF must leave Date.now frozen and must never refresh.
+        if (!performanceEnabled && data.config.cbDateNowChecked !== true) {
+          setDateNowChecked(true);
+        }
       }
 
       if (rafRefreshPending) {
@@ -179,7 +194,7 @@
     if (rafRefreshPending) {
       setRequestAnimationFrameEnabled(true);
       // Begin checking on the refreshed document, not the document that
-      // received the swipe (which is replaced by location.reload()).
+      // received the tap (which is replaced by location.reload()).
       refreshCheckActive = true;
       refreshActivitySeen = true;
       refreshStartedAt = nativeDateNow();
@@ -226,7 +241,8 @@
     }
 
     // Arm the refresh only after Performance is already ON and a true 0 px
-    // tap occurs. Date.now is disabled before the game is reloaded.
+    // tap occurs. Persist the pending state so the new document restores
+    // Performance ON and Date.now unfrozen after contentScript initializes.
     rafRefreshPending = true;
     refreshPageLoaded = false;
     try {
