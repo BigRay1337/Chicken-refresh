@@ -2,7 +2,7 @@
 // the refresh produces network/DOM activity, then disable it after requests
 // finish and the page has been quiet. This does not reload the browser tab.
 (function () {
-  const SWIPE_UP_THRESHOLD_PX = 30;
+  const TAP_MOVEMENT_THRESHOLD_PX = 0;
   const QUIET_WINDOW_MS = 750;
   const MIN_REFRESH_WINDOW_MS = 750;
   const CHECK_INTERVAL_MS = 50;
@@ -14,6 +14,7 @@
   const NativeXHR = window.XMLHttpRequest;
 
   let latestConfig = null;
+  let performanceEnabled = false;
   let rafRefreshPending = false;
   let refreshPageLoaded = document.readyState === "complete";
   const RAF_REFRESH_SESSION_KEY = "__chicken_raf_refresh_pending";
@@ -25,15 +26,22 @@
     // Session storage may be unavailable in restricted browsing contexts.
   }
 
-  function setRequestAnimationFrameEnabled(enabled) {
+  function updateSpeedConfig(changes) {
     if (!latestConfig) return;
-    const nextConfig = Object.assign({}, latestConfig, {
-      cbRequestAnimationFrameChecked: enabled
-    });
+    const nextConfig = Object.assign({}, latestConfig, changes);
     latestConfig = nextConfig;
     window.postMessage({ command: "setSpeedConfig", config: nextConfig }, "*");
   }
 
+  function setDateNowChecked(enabled) {
+    updateSpeedConfig({ cbDateNowChecked: enabled });
+  }
+
+  function setRequestAnimationFrameEnabled(enabled) {
+    updateSpeedConfig({ cbRequestAnimationFrameChecked: enabled });
+  }
+
+  let touchStartX = null;
   let touchStartY = null;
   let refreshCheckActive = rafRefreshPending;
   let refreshActivitySeen = rafRefreshPending;
@@ -151,6 +159,13 @@
     const data = event && event.data;
     if (data && data.command === "setSpeedConfig" && data.config) {
       latestConfig = data.config;
+      performanceEnabled = data.config.cbPerformanceNowChecked === true;
+
+      // Performance OFF must leave Date.now enabled and must never refresh.
+      if (!performanceEnabled) {
+        setDateNowChecked(true);
+      }
+
       if (rafRefreshPending) {
         // Keep RAF unfrozen during document initialization. Enable it only
         // after load, including when the config arrives after the load event.
@@ -175,59 +190,64 @@
 
   window.addEventListener("touchstart", function (event) {
     if (!event.touches || event.touches.length !== 1) {
+      touchStartX = null;
       touchStartY = null;
       return;
     }
+    touchStartX = event.touches[0].clientX;
     touchStartY = event.touches[0].clientY;
   }, { capture: true, passive: true });
 
-  // Bubble phase lets the game's touchend handler initiate its refresh first.
+  // A zero-movement tap is the only refresh trigger. A swipe never refreshes.
   window.addEventListener("touchend", function (event) {
-    if (touchStartY === null || !event.changedTouches || !event.changedTouches.length) {
+    if (
+      touchStartX === null ||
+      touchStartY === null ||
+      !event.changedTouches ||
+      event.changedTouches.length !== 1
+    ) {
+      touchStartX = null;
       touchStartY = null;
       return;
     }
 
-    const swipeUpDistance = touchStartY - event.changedTouches[0].clientY;
+    const deltaX = Math.abs(event.changedTouches[0].clientX - touchStartX);
+    const deltaY = Math.abs(event.changedTouches[0].clientY - touchStartY);
+    touchStartX = null;
     touchStartY = null;
 
-    if (swipeUpDistance < SWIPE_UP_THRESHOLD_PX || refreshCheckActive) {
+    if (
+      !performanceEnabled ||
+      deltaX > TAP_MOVEMENT_THRESHOLD_PX ||
+      deltaY > TAP_MOVEMENT_THRESHOLD_PX ||
+      refreshCheckActive
+    ) {
       return;
     }
 
-    // Record the 30 px swipe. RAF stays unfrozen during document loading,
-    // is enabled after the refreshed document's load event and stays enabled
-    // when refresh activity has settled.
+    // Arm the refresh only after Performance is already ON and a true 0 px
+    // tap occurs. Date.now is disabled before the game is reloaded.
     rafRefreshPending = true;
     refreshPageLoaded = false;
     try {
       sessionStorage.setItem(RAF_REFRESH_SESSION_KEY, "1");
     } catch (error) {
-      // The current-page enable still works if session storage is unavailable.
+      // Continue without session storage if it is unavailable.
     }
 
-    if (latestConfig) {
-      const swipeConfig = Object.assign({}, latestConfig, {
-        cbDateNowChecked: false,
-        cbRequestAnimationFrameChecked: false
-      });
-      latestConfig = swipeConfig;
-      window.postMessage({ command: "setSpeedConfig", config: swipeConfig }, "*");
-    }
-
-    // A swipe of at least 30 px refreshes the website after the config is set.
     refreshCheckActive = true;
-    nativeSetTimeout(function () {
-      window.location.reload();
-    }, 50);
-
     refreshActivitySeen = false;
     refreshStartedAt = nativeDateNow();
     lastActivityAt = refreshStartedAt;
 
-    // Let the current touch event dispatch finish before checking for refresh
-    // activity. If the document is still loading, wait for its load event too.
-    nativeSetTimeout(checkRefreshCompletion, 0);
+    updateSpeedConfig({
+      cbDateNowChecked: false,
+      cbRequestAnimationFrameChecked: false
+    });
+
+    nativeSetTimeout(function () {
+      window.location.reload();
+    }, 0);
   }, { capture: false, passive: true });
 
   function checkRefreshCompletion() {
@@ -251,19 +271,6 @@
       setRequestAnimationFrameEnabled(true);
       rafRefreshPending = false;
 
-      if (latestConfig) {
-        const disabledConfig = Object.assign({}, latestConfig, {
-          cbDateNowChecked: false
-        });
-        latestConfig = disabledConfig;
-        window.postMessage({ command: "setSpeedConfig", config: disabledConfig }, "*");
-
-        const enabledConfig = Object.assign({}, disabledConfig, {
-          cbDateNowChecked: true
-        });
-        latestConfig = enabledConfig;
-        window.postMessage({ command: "setSpeedConfig", config: enabledConfig }, "*");
-      }
       refreshCheckActive = false;
       return;
     }
