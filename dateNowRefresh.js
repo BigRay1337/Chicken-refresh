@@ -2,7 +2,7 @@
 // the refresh produces network/DOM activity, then disable it after requests
 // finish and the page has been quiet. This does not reload the browser tab.
 (function () {
-  const TAP_MOVE_TOLERANCE_PX = 8;
+  const TAP_MOVE_TOLERANCE_PX = 0;
   const QUIET_WINDOW_MS = 750;
   const MIN_REFRESH_WINDOW_MS = 750;
   const CHECK_INTERVAL_MS = 50;
@@ -208,6 +208,10 @@
       return;
     }
 
+    // Preserve the current Date.now/RAF settings so a cancelled refresh can
+    // restore them if Performance is switched off during the short delay.
+    const configBeforeTap = Object.assign({}, latestConfig);
+
     // A tap starts the game refresh only while Performance is enabled.
     rafRefreshPending = true;
     refreshPageLoaded = false;
@@ -233,6 +237,13 @@
       if (!latestConfig || latestConfig.cbPerformanceNowChecked !== true) {
         rafRefreshPending = false;
         refreshCheckActive = false;
+        // The refresh was cancelled: undo the temporary freeze applied by the tap.
+        const restoredConfig = Object.assign({}, latestConfig || configBeforeTap, {
+          cbDateNowChecked: configBeforeTap.cbDateNowChecked,
+          cbRequestAnimationFrameChecked: configBeforeTap.cbRequestAnimationFrameChecked
+        });
+        latestConfig = restoredConfig;
+        window.postMessage({ command: "setSpeedConfig", config: restoredConfig }, "*");
         try {
           sessionStorage.removeItem(RAF_REFRESH_SESSION_KEY);
         } catch (error) {
