@@ -253,9 +253,12 @@
     }
 
     refreshCheckActive = true;
+    // Requested 0.008 ms delay (8 microseconds). Browsers clamp timer
+    // delays this small to their minimum scheduling interval, so this runs
+    // as soon as the browser can schedule the reload after the double tap.
     nativeSetTimeout(function () {
       window.location.reload();
-    }, 50);
+    }, 0.008);
 
     refreshActivitySeen = false;
     refreshStartedAt = nativeDateNow();
