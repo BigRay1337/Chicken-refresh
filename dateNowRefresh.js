@@ -174,7 +174,7 @@
 
   // A single stationary long-press triggers the game refresh.
   // Any movement at all cancels the hold (0 px movement requirement).
-  const LONG_PRESS_HOLD_MS = 600;
+  const LONG_PRESS_HOLD_MS = 1100;
   let holdStart = null;
   let holdTimer = null;
   let holdTriggered = false;
