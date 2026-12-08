@@ -34,13 +34,6 @@
     window.postMessage({ command: "setSpeedConfig", config: nextConfig }, "*");
   }
 
-  const TAP_MOVE_TOLERANCE_PX = 8;
-  const DOUBLE_TAP_WINDOW_MS = 350;
-  const DOUBLE_TAP_DISTANCE_PX = 50;
-  let touchStart = null;
-  let lastTapAt = 0;
-  let lastTapX = 0;
-  let lastTapY = 0;
   let refreshCheckActive = rafRefreshPending;
   let refreshActivitySeen = rafRefreshPending;
   let pendingRequests = 0;
