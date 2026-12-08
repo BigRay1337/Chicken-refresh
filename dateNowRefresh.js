@@ -34,7 +34,13 @@
     window.postMessage({ command: "setSpeedConfig", config: nextConfig }, "*");
   }
 
-  let touchStartY = null;
+  const TAP_MOVE_TOLERANCE_PX = 8;
+  const DOUBLE_TAP_WINDOW_MS = 350;
+  const DOUBLE_TAP_DISTANCE_PX = 50;
+  let touchStart = null;
+  let lastTapAt = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
   let refreshCheckActive = rafRefreshPending;
   let refreshActivitySeen = rafRefreshPending;
   let pendingRequests = 0;
@@ -173,31 +179,62 @@
     }
   }, { once: true });
 
+  // Require two stationary taps in the same area. A single tap or swipe
+  // never refreshes the game.
   window.addEventListener("touchstart", function (event) {
     if (!event.touches || event.touches.length !== 1) {
-      touchStartY = null;
+      touchStart = null;
       return;
     }
-    touchStartY = event.touches[0].clientY;
+    touchStart = {
+      x: event.touches[0].clientX,
+      y: event.touches[0].clientY
+    };
   }, { capture: true, passive: true });
 
-  // Bubble phase lets the game's touchend handler initiate its refresh first.
+  window.addEventListener("touchcancel", function () {
+    touchStart = null;
+  }, { capture: true, passive: true });
+
+  // Bubble phase lets the game's own touch handler run before this refresh logic.
   window.addEventListener("touchend", function (event) {
-    if (touchStartY === null || !event.changedTouches || !event.changedTouches.length) {
-      touchStartY = null;
+    if (!touchStart || !event.changedTouches || !event.changedTouches.length) {
+      touchStart = null;
       return;
     }
 
-    const swipeUpDistance = touchStartY - event.changedTouches[0].clientY;
-    touchStartY = null;
+    const endX = event.changedTouches[0].clientX;
+    const endY = event.changedTouches[0].clientY;
+    const moveX = endX - touchStart.x;
+    const moveY = endY - touchStart.y;
+    touchStart = null;
 
-    if (swipeUpDistance < SWIPE_UP_THRESHOLD_PX || refreshCheckActive) {
+    const movement = Math.sqrt(moveX * moveX + moveY * moveY);
+    if (movement > TAP_MOVE_TOLERANCE_PX || refreshCheckActive) {
+      lastTapAt = 0;
       return;
     }
 
-    // Record the 30 px swipe. RAF stays unfrozen during document loading,
-    // is enabled after the refreshed document's load event and stays enabled
-    // when refresh activity has settled.
+    const now = nativeDateNow();
+    const elapsed = now - lastTapAt;
+    const distanceX = endX - lastTapX;
+    const distanceY = endY - lastTapY;
+    const tapDistance = Math.sqrt(distanceX * distanceX + distanceY * distanceY);
+    const isSecondTap =
+      lastTapAt > 0 &&
+      elapsed <= DOUBLE_TAP_WINDOW_MS &&
+      tapDistance <= DOUBLE_TAP_DISTANCE_PX;
+
+    if (!isSecondTap) {
+      lastTapAt = now;
+      lastTapX = endX;
+      lastTapY = endY;
+      return;
+    }
+
+    // Consume the pair so a third tap cannot accidentally start another refresh.
+    lastTapAt = 0;
+
     rafRefreshPending = true;
     refreshPageLoaded = false;
     try {
@@ -207,15 +244,14 @@
     }
 
     if (latestConfig) {
-      const swipeConfig = Object.assign({}, latestConfig, {
+      const tapConfig = Object.assign({}, latestConfig, {
         cbDateNowChecked: false,
         cbRequestAnimationFrameChecked: false
       });
-      latestConfig = swipeConfig;
-      window.postMessage({ command: "setSpeedConfig", config: swipeConfig }, "*");
+      latestConfig = tapConfig;
+      window.postMessage({ command: "setSpeedConfig", config: tapConfig }, "*");
     }
 
-    // A swipe of at least 30 px refreshes the website after the config is set.
     refreshCheckActive = true;
     nativeSetTimeout(function () {
       window.location.reload();
@@ -224,9 +260,6 @@
     refreshActivitySeen = false;
     refreshStartedAt = nativeDateNow();
     lastActivityAt = refreshStartedAt;
-
-    // Let the current touch event dispatch finish before checking for refresh
-    // activity. If the document is still loading, wait for its load event too.
     nativeSetTimeout(checkRefreshCompletion, 0);
   }, { capture: false, passive: true });
 
