@@ -162,7 +162,7 @@
       performanceEnabled = data.config.cbPerformanceNowChecked === true;
 
       // Performance OFF must leave Date.now enabled and must never refresh.
-      if (!performanceEnabled) {
+      if (!performanceEnabled && data.config.cbDateNowChecked !== true) {
         setDateNowChecked(true);
       }
 
