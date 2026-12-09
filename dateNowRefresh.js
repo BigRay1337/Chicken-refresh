@@ -6,6 +6,11 @@
   const QUIET_WINDOW_MS = 750;
   const MIN_REFRESH_WINDOW_MS = 750;
   const CHECK_INTERVAL_MS = 50;
+  const REFRESH_DELAY_MS = 665;
+  const REFRESH_DELAY_FALLBACK_MS = 0.0;
+  const refreshDelayMs = Number.isFinite(REFRESH_DELAY_MS)
+    ? REFRESH_DELAY_MS
+    : REFRESH_DELAY_FALLBACK_MS;
   const nativeSetTimeout = window.setTimeout.bind(window);
   const nativeDateNow = Date.now.bind(Date);
   const nativeFetch = typeof window.fetch === "function"
@@ -258,7 +263,7 @@
     // as soon as the browser can schedule the reload after the double tap.
     nativeSetTimeout(function () {
       window.location.reload();
-    }, 665);
+    }, refreshDelayMs);
 
     refreshActivitySeen = false;
     refreshStartedAt = nativeDateNow();
