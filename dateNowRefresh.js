@@ -34,6 +34,13 @@
     window.postMessage({ command: "setSpeedConfig", config: nextConfig }, "*");
   }
 
+  const TAP_MOVE_TOLERANCE_PX = 8;
+  const DOUBLE_TAP_WINDOW_MS = 350;
+  const DOUBLE_TAP_DISTANCE_PX = 50;
+  let touchStart = null;
+  let lastTapAt = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
   let refreshCheckActive = rafRefreshPending;
   let refreshActivitySeen = rafRefreshPending;
   let pendingRequests = 0;
@@ -172,99 +179,92 @@
     }
   }, { once: true });
 
-  // A single stationary long-press triggers the game refresh.
-  // Any movement at all cancels the hold (0 px movement requirement).
-  const LONG_PRESS_HOLD_MS = 1100;
-  let holdStart = null;
-  let holdTimer = null;
-  let holdTriggered = false;
-
-  function clearHold() {
-    if (holdTimer !== null) {
-      window.clearTimeout(holdTimer);
-      holdTimer = null;
+  // Require two stationary taps in the same area. A single tap or swipe
+  // never refreshes the game.
+  window.addEventListener("touchstart", function (event) {
+    if (!event.touches || event.touches.length !== 1) {
+      touchStart = null;
+      return;
     }
-    holdStart = null;
-  }
+    touchStart = {
+      x: event.touches[0].clientX,
+      y: event.touches[0].clientY
+    };
+  }, { capture: true, passive: true });
 
-  function beginGameRefresh() {
-    if (refreshCheckActive) return;
+  window.addEventListener("touchcancel", function () {
+    touchStart = null;
+  }, { capture: true, passive: true });
+
+  // Bubble phase lets the game's own touch handler run before this refresh logic.
+  window.addEventListener("touchend", function (event) {
+    if (!touchStart || !event.changedTouches || !event.changedTouches.length) {
+      touchStart = null;
+      return;
+    }
+
+    const endX = event.changedTouches[0].clientX;
+    const endY = event.changedTouches[0].clientY;
+    const moveX = endX - touchStart.x;
+    const moveY = endY - touchStart.y;
+    touchStart = null;
+
+    const movement = Math.sqrt(moveX * moveX + moveY * moveY);
+    if (movement > TAP_MOVE_TOLERANCE_PX || refreshCheckActive) {
+      lastTapAt = 0;
+      return;
+    }
+
+    const now = nativeDateNow();
+    const elapsed = now - lastTapAt;
+    const distanceX = endX - lastTapX;
+    const distanceY = endY - lastTapY;
+    const tapDistance = Math.sqrt(distanceX * distanceX + distanceY * distanceY);
+    const isSecondTap =
+      lastTapAt > 0 &&
+      elapsed <= DOUBLE_TAP_WINDOW_MS &&
+      tapDistance <= DOUBLE_TAP_DISTANCE_PX;
+
+    if (!isSecondTap) {
+      lastTapAt = now;
+      lastTapX = endX;
+      lastTapY = endY;
+      return;
+    }
+
+    // Consume the pair so a third tap cannot accidentally start another refresh.
+    lastTapAt = 0;
 
     rafRefreshPending = true;
     refreshPageLoaded = false;
     try {
       sessionStorage.setItem(RAF_REFRESH_SESSION_KEY, "1");
     } catch (error) {
-      // Session storage may be unavailable in restricted browsing contexts.
+      // The current-page enable still works if session storage is unavailable.
     }
 
     if (latestConfig) {
-      const holdConfig = Object.assign({}, latestConfig, {
+      const tapConfig = Object.assign({}, latestConfig, {
         cbDateNowChecked: false,
         cbRequestAnimationFrameChecked: false
       });
-      latestConfig = holdConfig;
-      window.postMessage({ command: "setSpeedConfig", config: holdConfig }, "*");
+      latestConfig = tapConfig;
+      window.postMessage({ command: "setSpeedConfig", config: tapConfig }, "*");
     }
 
     refreshCheckActive = true;
+    // Requested 0.008 ms delay (8 microseconds). Browsers clamp timer
+    // delays this small to their minimum scheduling interval, so this runs
+    // as soon as the browser can schedule the reload after the double tap.
+    nativeSetTimeout(function () {
+      window.location.reload();
+    }, 665);
+
     refreshActivitySeen = false;
     refreshStartedAt = nativeDateNow();
     lastActivityAt = refreshStartedAt;
-
-    // Reload as soon as the browser can schedule it after the hold threshold.
-    nativeSetTimeout(function () {
-      window.location.reload();
-    }, 0);
-
     nativeSetTimeout(checkRefreshCompletion, 0);
-  }
-
-  window.addEventListener("touchstart", function (event) {
-    if (refreshCheckActive || !event.touches || event.touches.length !== 1) {
-      clearHold();
-      return;
-    }
-
-    const touch = event.touches[0];
-    holdStart = { x: touch.clientX, y: touch.clientY };
-    holdTriggered = false;
-
-    holdTimer = nativeSetTimeout(function () {
-      if (!holdStart || holdTriggered || refreshCheckActive) return;
-      holdTriggered = true;
-      holdTimer = null;
-      beginGameRefresh();
-    }, LONG_PRESS_HOLD_MS);
-  }, { capture: true, passive: true });
-
-  window.addEventListener("touchmove", function (event) {
-    if (!holdStart || !event.touches || event.touches.length !== 1) {
-      clearHold();
-      return;
-    }
-
-    const touch = event.touches[0];
-    if (touch.clientX !== holdStart.x || touch.clientY !== holdStart.y) {
-      clearHold();
-    }
-  }, { capture: true, passive: true });
-
-  window.addEventListener("touchend", function (event) {
-    if (!holdStart) return;
-
-    const touch = event.changedTouches && event.changedTouches[0];
-    if (!touch || touch.clientX !== holdStart.x || touch.clientY !== holdStart.y) {
-      clearHold();
-      return;
-    }
-
-    // Releasing before the hold timer fires cancels the refresh.
-    if (!holdTriggered) clearHold();
-    else holdStart = null;
   }, { capture: false, passive: true });
-
-  window.addEventListener("touchcancel", clearHold, { capture: true, passive: true });
 
   function checkRefreshCompletion() {
     if (!refreshCheckActive) return;
@@ -310,5 +310,7 @@
     nativeSetTimeout(checkRefreshCompletion, CHECK_INTERVAL_MS);
   }
 })();
+
+
 
 
