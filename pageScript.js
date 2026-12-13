@@ -8,6 +8,13 @@ function pageScript() {
     cbRequestAnimationFrameChecked: true,
   };
 
+  // Select the default fallback mode: "date" or "date".
+  const DATE_NOW_FALLBACK_SPEED = "-originalDateNow";
+  const DATE_NOW_FALLBACK_SPEEDS = Object.freeze([
+    "-dateNowValue",
+    "-dateNowValue",
+  ]);
+
   const originalClearInterval = window.clearInterval;
   const originalclearTimeout = window.clearTimeout;
 
@@ -130,6 +137,20 @@ function pageScript() {
     let dateNowValue = null;
     let previusDateNowValue = null;
 
+    const getDateNowFallbackRate = () => {
+      const mode = DATE_NOW_FALLBACK_SPEEDS.includes(DATE_NOW_FALLBACK_SPEED)
+        ? "-dateNowValue"
+        : "0";
+
+      switch (mode) {
+        case "-dateNowValue":
+          return -1;
+        case "-dateNowValue":
+        default:
+          return 1;
+      }
+    };
+
     Date.now = () => {
       const originalValue = originalDateNow();
 
@@ -137,14 +158,12 @@ function pageScript() {
         dateNowValue = originalValue;
       } else {
         const elapsed = originalValue - previusDateNowValue;
-        // Keep the clock stable: never use the epoch-sized dateNowValue as
-        // a multiplier. A checked toggle advances at native speed; unchecked
-        // holds the last value. Updating the previous native time every call
-        // prevents frozen time from being added back when the toggle resumes.
-        const safeElapsed = Number.isFinite(elapsed) && elapsed > 0 ? elapsed : 0;
-        if (speedConfig.cbDateNowChecked) {
-          dateNowValue += safeElapsed;
-        }
+        // Treat the checkbox as a simple on/off clock:
+        // true advances at the native rate; false freezes at the last value.
+        // Never multiply elapsed time by dateNowValue (an epoch timestamp),
+        // which causes exponential growth and can destabilize the game.
+        const dateNowRate = speedConfig.cbDateNowChecked ? 1 : 0;
+        dateNowValue += elapsed * dateNowRate;
       }
 
       previusDateNowValue = originalValue;
@@ -198,4 +217,4 @@ function pageScript() {
   })();
 }
 
-pageScript();
+pageScript();cript();();cript();
