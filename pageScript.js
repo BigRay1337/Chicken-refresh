@@ -9,9 +9,8 @@ function pageScript() {
   };
 
   // Select the default fallback mode: "date" or "date".
-  const DATE_NOW_FALLBACK_SPEED = "-originalDateNow";
+  const DATE_NOW_FALLBACK_SPEED = "-dateNowValue";
   const DATE_NOW_FALLBACK_SPEEDS = Object.freeze([
-    "-dateNowValue",
     "-dateNowValue",
   ]);
 
@@ -39,11 +38,14 @@ function pageScript() {
         originalClearInterval(timer.customTimerId);
       }
       if (!timer.finished) {
+        const intervalSpeed = Number(speedConfig.speed);
+        const adjustedTimeout =
+          speedConfig.cbSetIntervalChecked && intervalSpeed > 0
+            ? timer.timeout / intervalSpeed
+            : timer.timeout;
         const newTimerId = originalSetInterval(
           timer.handler,
-          speedConfig.cbSetIntervalChecked
-            ? timer.timeout / speedConfig.speed
-            : timer.timeout,
+          adjustedTimeout,
           ...timer.args
         );
         timer.customTimerId = newTimerId;
@@ -89,11 +91,12 @@ function pageScript() {
   window.setInterval = (handler, timeout, ...args) => {
     console.log("timeout  ", timeout);
     if (!timeout) timeout = 0;
-    const id = originalSetInterval(
-      handler,
-      speedConfig.Interval ? timeout / speedConfig.speed : timeout,
-      ...args
-    );
+    const intervalSpeed = Number(speedConfig.speed);
+    const adjustedTimeout =
+      speedConfig.cbSetIntervalChecked && intervalSpeed > 0
+        ? timeout / intervalSpeed
+        : timeout;
+    const id = originalSetInterval(handler, adjustedTimeout, ...args);
     timers.push({
       id: id,
       handler: handler,
