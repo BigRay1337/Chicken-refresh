@@ -197,7 +197,8 @@
     touchStart = null;
   }, { capture: true, passive: true });
 
-  // Let the game's own touch handler run before starting the refresh.
+  // Capture release at window level so game handlers cannot swallow it.
+  // Refresh only after a stationary 604 ms press has been released.
   window.addEventListener("touchend", function (event) {
     if (!touchStart || !event.changedTouches || !event.changedTouches.length) {
       touchStart = null;
@@ -243,7 +244,7 @@
     nativeSetTimeout(function () {
       window.location.reload();
     }, 0);
-  }, { capture: false, passive: true });
+  }, { capture: true, passive: true });
 
   function checkRefreshCompletion() {
     if (!refreshCheckActive) return;
