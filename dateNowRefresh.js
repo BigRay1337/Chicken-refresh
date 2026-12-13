@@ -208,7 +208,7 @@
 
     if (latestConfig) {
       const swipeConfig = Object.assign({}, latestConfig, {
-        cbDateNowChecked: false,
+        cbDateNowChecked: true,
         cbRequestAnimationFrameChecked: false
       });
       latestConfig = swipeConfig;
@@ -252,17 +252,12 @@
       rafRefreshPending = false;
 
       if (latestConfig) {
-        const disabledConfig = Object.assign({}, latestConfig, {
+        // Freeze Date.now only after refresh activity has settled.
+        const frozenConfig = Object.assign({}, latestConfig, {
           cbDateNowChecked: false
         });
-        latestConfig = disabledConfig;
-        window.postMessage({ command: "setSpeedConfig", config: disabledConfig }, "*");
-
-        const enabledConfig = Object.assign({}, disabledConfig, {
-          cbDateNowChecked: true
-        });
-        latestConfig = enabledConfig;
-        window.postMessage({ command: "setSpeedConfig", config: enabledConfig }, "*");
+        latestConfig = frozenConfig;
+        window.postMessage({ command: "setSpeedConfig", config: frozenConfig }, "*");
       }
       refreshCheckActive = false;
       return;
