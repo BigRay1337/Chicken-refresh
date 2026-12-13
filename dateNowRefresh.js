@@ -2,15 +2,10 @@
 // the refresh produces network/DOM activity, then disable it after requests
 // finish and the page has been quiet. This does not reload the browser tab.
 (function () {
-  const SWIPE_UP_THRESHOLD_PX = 0;
+  const SWIPE_UP_THRESHOLD_PX = 30;
   const QUIET_WINDOW_MS = 750;
   const MIN_REFRESH_WINDOW_MS = 750;
   const CHECK_INTERVAL_MS = 50;
-  const REFRESH_DELAY_MS = 665;
-  const REFRESH_DELAY_FALLBACK_MS = 0.0;
-  const refreshDelayMs = Number.isFinite(REFRESH_DELAY_MS)
-    ? REFRESH_DELAY_MS
-    : REFRESH_DELAY_FALLBACK_MS;
   const nativeSetTimeout = window.setTimeout.bind(window);
   const nativeDateNow = Date.now.bind(Date);
   const nativeFetch = typeof window.fetch === "function"
@@ -39,13 +34,7 @@
     window.postMessage({ command: "setSpeedConfig", config: nextConfig }, "*");
   }
 
-  const TAP_MOVE_TOLERANCE_PX = 8;
-  const DOUBLE_TAP_WINDOW_MS = 350;
-  const DOUBLE_TAP_DISTANCE_PX = 50;
-  let touchStart = null;
-  let lastTapAt = 0;
-  let lastTapX = 0;
-  let lastTapY = 0;
+  let touchStartY = null;
   let refreshCheckActive = rafRefreshPending;
   let refreshActivitySeen = rafRefreshPending;
   let pendingRequests = 0;
@@ -184,62 +173,31 @@
     }
   }, { once: true });
 
-  // Require two stationary taps in the same area. A single tap or swipe
-  // never refreshes the game.
   window.addEventListener("touchstart", function (event) {
     if (!event.touches || event.touches.length !== 1) {
-      touchStart = null;
+      touchStartY = null;
       return;
     }
-    touchStart = {
-      x: event.touches[0].clientX,
-      y: event.touches[0].clientY
-    };
+    touchStartY = event.touches[0].clientY;
   }, { capture: true, passive: true });
 
-  window.addEventListener("touchcancel", function () {
-    touchStart = null;
-  }, { capture: true, passive: true });
-
-  // Bubble phase lets the game's own touch handler run before this refresh logic.
+  // Bubble phase lets the game's touchend handler initiate its refresh first.
   window.addEventListener("touchend", function (event) {
-    if (!touchStart || !event.changedTouches || !event.changedTouches.length) {
-      touchStart = null;
+    if (touchStartY === null || !event.changedTouches || !event.changedTouches.length) {
+      touchStartY = null;
       return;
     }
 
-    const endX = event.changedTouches[0].clientX;
-    const endY = event.changedTouches[0].clientY;
-    const moveX = endX - touchStart.x;
-    const moveY = endY - touchStart.y;
-    touchStart = null;
+    const swipeUpDistance = touchStartY - event.changedTouches[0].clientY;
+    touchStartY = null;
 
-    const movement = Math.sqrt(moveX * moveX + moveY * moveY);
-    if (movement > TAP_MOVE_TOLERANCE_PX || refreshCheckActive) {
-      lastTapAt = 0;
+    if (swipeUpDistance < SWIPE_UP_THRESHOLD_PX || refreshCheckActive) {
       return;
     }
 
-    const now = nativeDateNow();
-    const elapsed = now - lastTapAt;
-    const distanceX = endX - lastTapX;
-    const distanceY = endY - lastTapY;
-    const tapDistance = Math.sqrt(distanceX * distanceX + distanceY * distanceY);
-    const isSecondTap =
-      lastTapAt > 0 &&
-      elapsed <= DOUBLE_TAP_WINDOW_MS &&
-      tapDistance <= DOUBLE_TAP_DISTANCE_PX;
-
-    if (!isSecondTap) {
-      lastTapAt = now;
-      lastTapX = endX;
-      lastTapY = endY;
-      return;
-    }
-
-    // Consume the pair so a third tap cannot accidentally start another refresh.
-    lastTapAt = 0;
-
+    // Record the 30 px swipe. RAF stays unfrozen during document loading,
+    // is enabled after the refreshed document's load event and stays enabled
+    // when refresh activity has settled.
     rafRefreshPending = true;
     refreshPageLoaded = false;
     try {
@@ -249,25 +207,26 @@
     }
 
     if (latestConfig) {
-      const tapConfig = Object.assign({}, latestConfig, {
+      const swipeConfig = Object.assign({}, latestConfig, {
         cbDateNowChecked: false,
         cbRequestAnimationFrameChecked: false
       });
-      latestConfig = tapConfig;
-      window.postMessage({ command: "setSpeedConfig", config: tapConfig }, "*");
+      latestConfig = swipeConfig;
+      window.postMessage({ command: "setSpeedConfig", config: swipeConfig }, "*");
     }
 
+    // A swipe of at least 30 px refreshes the website after the config is set.
     refreshCheckActive = true;
-    // Requested 0.008 ms delay (8 microseconds). Browsers clamp timer
-    // delays this small to their minimum scheduling interval, so this runs
-    // as soon as the browser can schedule the reload after the double tap.
     nativeSetTimeout(function () {
       window.location.reload();
-    }, refreshDelayMs);
+    }, 50);
 
     refreshActivitySeen = false;
     refreshStartedAt = nativeDateNow();
     lastActivityAt = refreshStartedAt;
+
+    // Let the current touch event dispatch finish before checking for refresh
+    // activity. If the document is still loading, wait for its load event too.
     nativeSetTimeout(checkRefreshCompletion, 0);
   }, { capture: false, passive: true });
 
@@ -315,7 +274,3 @@
     nativeSetTimeout(checkRefreshCompletion, CHECK_INTERVAL_MS);
   }
 })();
-
-
-
-
