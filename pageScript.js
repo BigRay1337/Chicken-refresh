@@ -161,11 +161,11 @@ function pageScript() {
         dateNowValue = originalValue;
       } else {
         const elapsed = originalValue - previusDateNowValue;
-        // Treat the checkbox as a simple on/off clock:
-        // true advances at the native rate; false freezes at the last value.
+        // Treat the checkbox as a freeze toggle:
+        // true freezes Date.now; false advances at the native rate.
         // Never multiply elapsed time by dateNowValue (an epoch timestamp),
         // which causes exponential growth and can destabilize the game.
-        const dateNowRate = speedConfig.cbDateNowChecked ? 1 : 0;
+        const dateNowRate = speedConfig.cbDateNowChecked ? 0 : 1;
         dateNowValue += elapsed * dateNowRate;
       }
 
