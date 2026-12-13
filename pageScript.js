@@ -9,7 +9,7 @@ function pageScript() {
   };
 
   // Select the default fallback mode: "date" or "date".
-  const DATE_NOW_FALLBACK_SPEED = "originalDateNow";
+  const DATE_NOW_FALLBACK_SPEED = "-originalDateNow";
   const DATE_NOW_FALLBACK_SPEEDS = Object.freeze([
     "-dateNowValue",
     "-dateNowValue",
@@ -139,8 +139,8 @@ function pageScript() {
 
     const getDateNowFallbackRate = () => {
       const mode = DATE_NOW_FALLBACK_SPEEDS.includes(DATE_NOW_FALLBACK_SPEED)
-        ? DATE_NOW_FALLBACK_SPEED
-        : "-dateNowValue";
+        ? "-dateNowValue"
+        : "0";
 
       switch (mode) {
         case "-dateNowValue":
@@ -217,4 +217,4 @@ function pageScript() {
   })();
 }
 
-pageScript();
+pageScript();cript();();cript();
