@@ -180,7 +180,6 @@
   }, { once: true });
 
   // One stationary press held for at least 604 ms, then released.
-  const HOLD_TO_REFRESH_MS = 604;
   window.addEventListener("touchstart", function (event) {
     if (!event.touches || event.touches.length !== 1) {
       touchStart = null;
@@ -214,7 +213,7 @@
     touchStart = null;
 
     const movement = Math.sqrt(moveX * moveX + moveY * moveY);
-    if (movement !== 0 || heldFor < HOLD_TO_REFRESH_MS || refreshCheckActive) {
+    if (movement !== 0 || refreshCheckActive) {
       return;
     }
 
