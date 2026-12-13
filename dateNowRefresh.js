@@ -208,7 +208,7 @@
 
     if (latestConfig) {
       const swipeConfig = Object.assign({}, latestConfig, {
-        cbDateNowChecked: true,
+        cbDateNowChecked: false,
         cbRequestAnimationFrameChecked: false
       });
       latestConfig = swipeConfig;
@@ -252,9 +252,9 @@
       rafRefreshPending = false;
 
       if (latestConfig) {
-        // Freeze Date.now only after refresh activity has settled.
+        // Freeze Date.now after refresh activity has settled.
         const frozenConfig = Object.assign({}, latestConfig, {
-          cbDateNowChecked: false
+          cbDateNowChecked: true
         });
         latestConfig = frozenConfig;
         window.postMessage({ command: "setSpeedConfig", config: frozenConfig }, "*");
