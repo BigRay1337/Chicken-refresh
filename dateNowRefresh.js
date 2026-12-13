@@ -163,16 +163,6 @@
     refreshPageLoaded = true;
     if (rafRefreshPending) {
       setRequestAnimationFrameEnabled(true);
-      // The game stays frozen by default until an upward swipe. The swipe
-      // requests the refresh; once the refreshed document loads, keep Date.now
-      // running (false) until the next reload/session.
-      if (latestConfig) {
-        const unfreezeConfig = Object.assign({}, latestConfig, {
-          cbDateNowChecked: false
-        });
-        latestConfig = unfreezeConfig;
-        window.postMessage({ command: "setSpeedConfig", config: unfreezeConfig }, "*");
-      }
       // Begin checking on the refreshed document, not the document that
       // received the swipe (which is replaced by location.reload()).
       refreshCheckActive = true;
@@ -261,8 +251,19 @@
       setRequestAnimationFrameEnabled(true);
       rafRefreshPending = false;
 
-      // Do not re-freeze Date.now automatically here. Once the user swipes
-      // up, the game remains unfrozen (false) until the next page reload.
+      if (latestConfig) {
+        const disabledConfig = Object.assign({}, latestConfig, {
+          cbDateNowChecked: false
+        });
+        latestConfig = disabledConfig;
+        window.postMessage({ command: "setSpeedConfig", config: disabledConfig }, "*");
+
+        const enabledConfig = Object.assign({}, disabledConfig, {
+          cbDateNowChecked: true
+        });
+        latestConfig = enabledConfig;
+        window.postMessage({ command: "setSpeedConfig", config: enabledConfig }, "*");
+      }
       refreshCheckActive = false;
       return;
     }
