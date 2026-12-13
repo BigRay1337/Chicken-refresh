@@ -214,24 +214,29 @@
       // The current-page enable still works if session storage is unavailable.
     }
 
-    if (latestConfig) {
-      const tapConfig = Object.assign({}, latestConfig, {
-        cbDateNowChecked: false,
-        cbRequestAnimationFrameChecked: false
-      });
-      latestConfig = tapConfig;
-      window.postMessage({ command: "setSpeedConfig", config: tapConfig }, "*");
-    }
-
     refreshCheckActive = true;
-    // Run the existing page refresh as soon as the browser can schedule it.
-    nativeSetTimeout(function () {
-      window.location.reload();
-    }, 0);
-
     refreshActivitySeen = false;
     refreshStartedAt = nativeDateNow();
     lastActivityAt = refreshStartedAt;
+
+    // Keep Date.now enabled for the requested 0.008 ms before refresh.
+    // Browser timer precision may clamp this to its minimum scheduling interval.
+    nativeSetTimeout(function () {
+      if (latestConfig) {
+        const tapConfig = Object.assign({}, latestConfig, {
+          cbDateNowChecked: false,
+          cbRequestAnimationFrameChecked: false
+        });
+        latestConfig = tapConfig;
+        window.postMessage({ command: "setSpeedConfig", config: tapConfig }, "*");
+      }
+
+      // Trigger the existing page refresh immediately after the config update.
+      nativeSetTimeout(function () {
+        window.location.reload();
+      }, 0);
+    }, 0.008);
+
     nativeSetTimeout(checkRefreshCompletion, 0);
   }, { capture: false, passive: true });
 
