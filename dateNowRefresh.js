@@ -179,8 +179,8 @@
     }
   }, { once: true });
 
-  // Require two stationary taps in the same area. A single tap or swipe
-  // never refreshes the game.
+  // One stationary press held for at least 604 ms, then released.
+  const HOLD_TO_REFRESH_MS = 604;
   window.addEventListener("touchstart", function (event) {
     if (!event.touches || event.touches.length !== 1) {
       touchStart = null;
@@ -188,7 +188,8 @@
     }
     touchStart = {
       x: event.touches[0].clientX,
-      y: event.touches[0].clientY
+      y: event.touches[0].clientY,
+      startedAt: nativeDateNow()
     };
   }, { capture: true, passive: true });
 
@@ -196,51 +197,32 @@
     touchStart = null;
   }, { capture: true, passive: true });
 
-  // Bubble phase lets the game's own touch handler run before this refresh logic.
+  // Let the game's own touch handler run before starting the refresh.
   window.addEventListener("touchend", function (event) {
     if (!touchStart || !event.changedTouches || !event.changedTouches.length) {
       touchStart = null;
       return;
     }
 
+    const startPoint = touchStart;
     const endX = event.changedTouches[0].clientX;
     const endY = event.changedTouches[0].clientY;
-    const moveX = endX - touchStart.x;
-    const moveY = endY - touchStart.y;
+    const moveX = endX - startPoint.x;
+    const moveY = endY - startPoint.y;
+    const heldFor = nativeDateNow() - startPoint.startedAt;
     touchStart = null;
 
     const movement = Math.sqrt(moveX * moveX + moveY * moveY);
-    if (movement > TAP_MOVE_TOLERANCE_PX || refreshCheckActive) {
-      lastTapAt = 0;
+    if (movement !== 0 || heldFor < HOLD_TO_REFRESH_MS || refreshCheckActive) {
       return;
     }
-
-    const now = nativeDateNow();
-    const elapsed = now - lastTapAt;
-    const distanceX = endX - lastTapX;
-    const distanceY = endY - lastTapY;
-    const tapDistance = Math.sqrt(distanceX * distanceX + distanceY * distanceY);
-    const isSecondTap =
-      lastTapAt > 0 &&
-      elapsed <= DOUBLE_TAP_WINDOW_MS &&
-      tapDistance <= DOUBLE_TAP_DISTANCE_PX;
-
-    if (!isSecondTap) {
-      lastTapAt = now;
-      lastTapX = endX;
-      lastTapY = endY;
-      return;
-    }
-
-    // Consume the pair so a third tap cannot accidentally start another refresh.
-    lastTapAt = 0;
 
     rafRefreshPending = true;
     refreshPageLoaded = false;
     try {
       sessionStorage.setItem(RAF_REFRESH_SESSION_KEY, "1");
     } catch (error) {
-      // The current-page enable still works if session storage is unavailable.
+      // Continue when session storage is unavailable.
     }
 
     if (latestConfig) {
@@ -253,17 +235,14 @@
     }
 
     refreshCheckActive = true;
-    // Requested 0.008 ms delay (8 microseconds). Browsers clamp timer
-    // delays this small to their minimum scheduling interval, so this runs
-    // as soon as the browser can schedule the reload after the double tap.
-    nativeSetTimeout(function () {
-      window.location.reload();
-    }, 9999999999999999999999999);
-
     refreshActivitySeen = false;
     refreshStartedAt = nativeDateNow();
     lastActivityAt = refreshStartedAt;
-    nativeSetTimeout(checkRefreshCompletion, 0);
+
+    // Reload only after the qualifying press has been released.
+    nativeSetTimeout(function () {
+      window.location.reload();
+    }, 0);
   }, { capture: false, passive: true });
 
   function checkRefreshCompletion() {
