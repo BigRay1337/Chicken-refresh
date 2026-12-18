@@ -162,6 +162,8 @@
   window.addEventListener("load", function () {
     refreshPageLoaded = true;
     if (rafRefreshPending) {
+      // Tell pageScript.js that the upward swipe completed and the game clock can advance.
+      window.postMessage({ command: "unlockDateNowAfterSwipe" }, "*");
       setRequestAnimationFrameEnabled(true);
       // Begin checking on the refreshed document, not the document that
       // received the swipe (which is replaced by location.reload()).
