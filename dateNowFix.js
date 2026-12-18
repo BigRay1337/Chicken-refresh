@@ -1,27 +1,25 @@
-// Correct Date.now behavior without modifying pageScript.js.
-// Checked: apply the configured speed (speed 0 freezes the clock).
-// Unchecked: let Date.now advance at normal browser time.
+// Owns the Date.now override. pageScript.js deliberately leaves Date.now
+// untouched so there is exactly one clock implementation.
 (function () {
   "use strict";
 
-  const nativeDateNow = window.__chickenNativeDateNow;
-  if (typeof nativeDateNow !== "function") {
-    console.error("[Chicken-refresh] Native Date.now capture is missing; Date.now fix skipped.");
-    return;
-  }
-
+  const nativeDateNow = Date.now.bind(Date);
   let config = {
     speed: 0,
     cbDateNowChecked: true
   };
+
   let lastNativeValue = nativeDateNow();
   let dateNowValue = lastNativeValue;
 
   function syncClock() {
     const nativeValue = nativeDateNow();
     const elapsed = Math.max(0, nativeValue - lastNativeValue);
+    const configuredSpeed = Number(config.speed);
     const rate = config.cbDateNowChecked
-      ? (Number.isFinite(Number(config.speed)) ? Number(config.speed) : 1)
+      ? (Number.isFinite(configuredSpeed) && configuredSpeed >= 0
+          ? configuredSpeed
+          : 1)
       : 1;
 
     dateNowValue += elapsed * rate;
@@ -37,11 +35,11 @@
     const data = event && event.data;
     if (!data || data.command !== "setSpeedConfig" || !data.config) return;
 
-    // Preserve continuity when the popup or swipe logic changes the settings.
+    // Maintain clock continuity when the popup or swipe handler changes state.
     syncClock();
     config = Object.assign({}, config, data.config);
   }, true);
 
-  // Pick up the initial settings posted by pageScript.js / contentScript.js.
+  // Request the current popup configuration after installing the listener.
   window.postMessage({ command: "getSpeedConfig" }, "*");
 })();
