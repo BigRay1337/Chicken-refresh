@@ -4,6 +4,16 @@
   "use strict";
 
   const SWIPE_UP_THRESHOLD_PX = 30;
+  // Preserve the browser's native clock before pageScript.js replaces Date.now.
+  if (!window.__chickenNativeDateNow) {
+    Object.defineProperty(window, "__chickenNativeDateNow", {
+      value: Date.now.bind(Date),
+      configurable: false,
+      enumerable: false,
+      writable: false
+    });
+  }
+
   const STATE_KEY = "__chicken_date_now_swipe_latch";
   let touchStartY = null;
   let swipeLatch = false;
