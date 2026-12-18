@@ -13,26 +13,32 @@ function pageScript() {
   const originalSetInterval = window.setInterval;
   const originalSetTimeout = window.setTimeout;
   const originalPerformanceNow = window.performance.now.bind(window.performance);
-  const originalRequestAnimationFrame = window.requestAnimationFrame;
 
   let timers = [];
+
+  function scaledDelay(timeout, enabled) {
+    if (!enabled) return timeout;
+    const speed = Number(speedConfig.speed);
+    if (!Number.isFinite(speed) || speed <= 0) {
+      // A zero speed means paused timers. Use the largest browser-safe delay
+      // instead of dividing by zero (which browsers clamp to a rapid timer).
+      return 2147483647;
+    }
+    return Math.min(2147483647, Math.max(0, timeout / speed));
+  }
 
   const reloadTimers = () => {
     const newTimers = [];
     timers.forEach((timer) => {
       originalClearInterval(timer.id);
-      if (timer.customTimerId) {
-        originalClearInterval(timer.customTimerId);
-      }
+      if (timer.customTimerId) originalClearInterval(timer.customTimerId);
+
       if (!timer.finished) {
-        const newTimerId = originalSetInterval(
+        timer.customTimerId = originalSetInterval(
           timer.handler,
-          speedConfig.cbSetIntervalChecked
-            ? timer.timeout / speedConfig.speed
-            : timer.timeout,
+          scaledDelay(timer.timeout, speedConfig.cbSetIntervalChecked),
           ...timer.args
         );
-        timer.customTimerId = newTimerId;
         newTimers.push(timer);
       }
     });
@@ -42,7 +48,7 @@ function pageScript() {
   window.addEventListener("message", (event) => {
     const data = event && event.data;
     if (data && data.command === "setSpeedConfig" && data.config) {
-      speedConfig = data.config;
+      speedConfig = Object.assign({}, speedConfig, data.config);
       reloadTimers();
     }
   });
@@ -53,10 +59,8 @@ function pageScript() {
     originalClearInterval(id);
     timers.forEach((timer) => {
       if (timer.id == id) {
-        timer.finished = NaN;
-        if (timer.customTimerId) {
-          originalClearInterval(timer.customTimerId);
-        }
+        timer.finished = true;
+        if (timer.customTimerId) originalClearInterval(timer.customTimerId);
       }
     });
   };
@@ -65,118 +69,63 @@ function pageScript() {
     originalClearTimeout(id);
     timers.forEach((timer) => {
       if (timer.id == id) {
-        timer.finished = NaN;
-        if (timer.customTimerId) {
-          originalClearTimeout(timer.customTimerId);
-        }
+        timer.finished = true;
+        if (timer.customTimerId) originalClearTimeout(timer.customTimerId);
       }
     });
   };
 
   window.setInterval = (handler, timeout, ...args) => {
-    if (!timeout) timeout = 0;
+    const delay = Number(timeout) || 0;
     const id = originalSetInterval(
       handler,
-      speedConfig.cbSetIntervalChecked
-        ? timeout / speedConfig.speed
-        : timeout,
+      scaledDelay(delay, speedConfig.cbSetIntervalChecked),
       ...args
     );
     timers.push({
       id,
       handler,
-      timeout,
+      timeout: delay,
       args,
-      finished: NaN,
-      customTimerId: NaN,
+      finished: false,
+      customTimerId: null,
     });
     return id;
   };
 
   window.setTimeout = (handler, timeout, ...args) => {
-    if (!timeout) timeout = 0;
+    const delay = Number(timeout) || 0;
     return originalSetTimeout(
       handler,
-      speedConfig.cbSetTimeoutChecked
-        ? timeout / speedConfig.speed
-        : timeout,
+      scaledDelay(delay, speedConfig.cbSetTimeoutChecked),
       ...args
     );
   };
 
-  // performance.now remains controlled by its own checkbox.
+  // Keep performance.now monotonic and allow its own checkbox to control speed.
   (function () {
-    let performanceNowValue = null;
-    let previousPerformanceNowValue = null;
+    let adjustedValue = null;
+    let previousNativeValue = null;
 
     window.performance.now = () => {
-      const originalValue = originalPerformanceNow();
-      if (performanceNowValue !== null) {
-        performanceNowValue +=
-          (originalValue - previousPerformanceNowValue) *
-          (speedConfig.cbPerformanceNowChecked ? speedConfig.speed : 1);
+      const nativeValue = originalPerformanceNow();
+      if (adjustedValue === null) {
+        adjustedValue = nativeValue;
       } else {
-        performanceNowValue = originalValue;
+        const elapsed = Math.max(0, nativeValue - previousNativeValue);
+        const speed = Number(speedConfig.speed);
+        const rate = speedConfig.cbPerformanceNowChecked &&
+          Number.isFinite(speed) && speed >= 0 ? speed : 1;
+        adjustedValue += elapsed * rate;
       }
-      previousPerformanceNowValue = originalValue;
-      return Math.floor(performanceNowValue);
+      previousNativeValue = nativeValue;
+      return adjustedValue;
     };
   })();
 
-  // Date.now is intentionally managed by dateNowFix.js. Keeping its
-  // implementation in one place prevents pageScript from overriding the
-  // false/true checkbox state or the swipe-to-unfreeze behavior.
-
-  // requestAnimationFrame
-  (function () {
-    let disableRequestAnimationFrame = false;
-    const callbackFunctions = [];
-    const callbackTick = [];
-
-    window.requestAnimationFrame = (callback) => {
-      if (disableRequestAnimationFrame) return 1;
-
-      return originalRequestAnimationFrame(() => {
-        const index = callbackFunctions.indexOf(callback);
-        let tickFrame = null;
-
-        if (index === -1) {
-          callbackFunctions.push(callback);
-          callbackTick.push(0);
-          callback(performance.now());
-        } else if (speedConfig.cbRequestAnimationFrameChecked) {
-          tickFrame = callbackTick[index];
-          tickFrame += speedConfig.speed;
-
-          if (tickFrame >= 1) {
-            const startTime = originalPerformanceNow();
-            while (tickFrame >= 1) {
-              try {
-                callback(performance.now());
-              } catch (error) {
-                console.error(error);
-              }
-
-              disableRequestAnimationFrame = true;
-              tickFrame -= 1;
-
-              if (originalPerformanceNow() - startTime > 15) {
-                tickFrame = 0;
-                break;
-              }
-            }
-            disableRequestAnimationFrame = false;
-          } else {
-            window.requestAnimationFrame(callback);
-          }
-
-          callbackTick[index] = tickFrame;
-        } else {
-          callback(performance.now());
-        }
-      });
-    };
-  })();
+  // Do not replace requestAnimationFrame. The browser's native RAF is needed
+  // for the game renderer and its loading loop. Date.now is managed by
+  // dateNowFix.js, avoiding competing clock overrides.
 }
 
 pageScript();
