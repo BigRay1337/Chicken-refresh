@@ -53,8 +53,17 @@ function pageScript() {
     timers = newtimers;
   };
 
+  // Keep Date.now() frozen until the game's upward-swipe refresh is triggered.
+  // The refresh helper sends the unlock message after the refreshed page loads.
+  let dateNowSwipeUnlocked = false;
+
   window.addEventListener("message", (e) => {
-    if (e.data.command === "setSpeedConfig") {
+    if (e.data && e.data.command === "unlockDateNowAfterSwipe") {
+      dateNowSwipeUnlocked = true;
+      return;
+    }
+
+    if (e.data && e.data.command === "setSpeedConfig") {
       speedConfig = e.data.config;
       reloadTimers();
     }
@@ -158,7 +167,8 @@ function pageScript() {
         dateNowValue = originalValue;
       } else {
         const elapsed = originalValue - previusDateNowValue;
-        const dateNowRate = speedConfig.cbDateNowChecked ? 0 : 1;
+        const dateNowRate =
+          !dateNowSwipeUnlocked || speedConfig.cbDateNowChecked ? 0 : 1;
 
         dateNowValue += elapsed * dateNowRate;
       }
