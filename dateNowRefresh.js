@@ -80,5 +80,4 @@
   }, { passive: true });
 
   window.addEventListener("touchcancel", resetSwipe, { passive: true });
-})();rue });
 })();
