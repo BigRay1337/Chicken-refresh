@@ -28,12 +28,10 @@
   function setRequestAnimationFrameEnabled(enabled) {
     if (!latestConfig) return;
     const nextConfig = Object.assign({}, latestConfig, {
-      cbDateNowChecked: false,
       cbRequestAnimationFrameChecked: enabled
     });
     latestConfig = nextConfig;
     window.postMessage({ command: "setSpeedConfig", config: nextConfig }, "*");
-    window.postMessage({ command: "unlockDateNowAfterSwipe" }, "*");
   }
 
   let touchStartY = null;
@@ -253,8 +251,19 @@
       setRequestAnimationFrameEnabled(true);
       rafRefreshPending = false;
 
-      // Keep Date.now disabled after the swipe refresh completes.
-      // setRequestAnimationFrameEnabled() also preserves cbDateNowChecked: false.
+      if (latestConfig) {
+        const disabledConfig = Object.assign({}, latestConfig, {
+          cbDateNowChecked: false
+        });
+        latestConfig = disabledConfig;
+        window.postMessage({ command: "setSpeedConfig", config: disabledConfig }, "*");
+
+        const enabledConfig = Object.assign({}, disabledConfig, {
+          cbDateNowChecked: true
+        });
+        latestConfig = enabledConfig;
+        window.postMessage({ command: "setSpeedConfig", config: enabledConfig }, "*");
+      }
       refreshCheckActive = false;
       return;
     }
