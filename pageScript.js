@@ -151,13 +151,18 @@ function pageScript() {
 
       if (dateNowValue === null) {
         dateNowValue = originalValue;
-      } else {
-        const elapsed = originalValue - previusDateNowValue;
-        const dateNowRate = speedConfig.cbDateNowChecked && !dateNowSwipeUnlocked ? 0 : 1;
-        dateNowValue += elapsed * dateNowRate;
+      } else if (!speedConfig.cbDateNowChecked || dateNowSwipeUnlocked) {
+        dateNowValue += originalValue - previusDateNowValue;
       }
 
       previusDateNowValue = originalValue;
+
+      // Keep the frozen game clock at a fixed negative dateNowValue.
+      // After the upward swipe unlocks it, return the advancing clock.
+      if (speedConfig.cbDateNowChecked && !dateNowSwipeUnlocked) {
+        return Math.floor(-dateNowValue);
+      }
+
       return Math.floor(dateNowValue);
     };
   })();
