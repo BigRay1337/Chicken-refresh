@@ -2,8 +2,8 @@ function pageScript() {
   let speedConfig = {
     speed: 0,
     cbSetIntervalChecked: true,
-    cbSetTimeoutChecked: false,
-    cbPerformanceNowChecked: false,
+    cbSetTimeoutChecked: true,
+    cbPerformanceNowChecked: true,
     cbDateNowChecked: true,
     cbRequestAnimationFrameChecked: true,
   };
@@ -91,7 +91,9 @@ function pageScript() {
     if (!timeout) timeout = 0;
     const id = originalSetInterval(
       handler,
-      speedConfig.Interval ? timeout / speedConfig.speed : timeout,
+      speedConfig.cbSetIntervalChecked
+        ? (speedConfig.speed > 0 ? timeout / speedConfig.speed : 2147483647)
+        : timeout,
       ...args
     );
     timers.push({
@@ -109,7 +111,9 @@ function pageScript() {
     if (!timeout) timeout = 0;
     return originalSetTimeout(
       handler,
-      speedConfig.cbSetTimeoutChecked ? timeout / speedConfig.speed : timeout,
+      speedConfig.cbSetTimeoutChecked
+        ? (speedConfig.speed > 0 ? timeout / speedConfig.speed : 2147483647)
+        : timeout,
       ...args
     );
   };
