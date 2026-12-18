@@ -153,7 +153,7 @@ function pageScript() {
         dateNowValue = originalValue;
       } else {
         const elapsed = originalValue - previusDateNowValue;
-        const dateNowRate = speedConfig.cbDateNowChecked ? 0 : 1;
+        const dateNowRate = speedConfig.cbDateNowChecked && !dateNowSwipeUnlocked ? 0 : 1;
         dateNowValue += elapsed * dateNowRate;
       }
 
