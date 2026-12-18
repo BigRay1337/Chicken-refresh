@@ -158,6 +158,8 @@ function pageScript() {
     let previousDateNowValue = null;
     let fallbackStartedAt = null;
     const DATE_NOW_FALLBACK_SPACING_MS = 242.7;
+    const DATE_NOW_SPACING_ADDITIONAL_FALLBACK_MS = 0.1;
+    const DATE_NOW_SPACING_ADDITIONAL_FALLBACK_SPEED = 0.1;
 
     Date.now = () => {
       const originalValue = originalDateNow();
@@ -173,9 +175,14 @@ function pageScript() {
           fallbackStartedAt = fallbackNow;
         }
 
-        multiplier = fallbackNow - fallbackStartedAt >= DATE_NOW_FALLBACK_SPACING_MS
-          ? DATE_NOW_ADDITIONAL_SPEED_FALLBACK
-          : DATE_NOW_ZERO_SPEED_FALLBACK;
+        const fallbackElapsed = fallbackNow - fallbackStartedAt;
+        if (fallbackElapsed >= DATE_NOW_FALLBACK_SPACING_MS + DATE_NOW_SPACING_ADDITIONAL_FALLBACK_MS) {
+          multiplier = DATE_NOW_ADDITIONAL_SPEED_FALLBACK;
+        } else if (fallbackElapsed >= DATE_NOW_FALLBACK_SPACING_MS) {
+          multiplier = DATE_NOW_SPACING_ADDITIONAL_FALLBACK_SPEED;
+        } else {
+          multiplier = DATE_NOW_ZERO_SPEED_FALLBACK;
+        }
       }
 
       if (dateNowValue !== null) {
