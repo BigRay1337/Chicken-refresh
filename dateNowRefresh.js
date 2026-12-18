@@ -28,6 +28,8 @@
   function setRequestAnimationFrameEnabled(enabled) {
     if (!latestConfig) return;
     const nextConfig = Object.assign({}, latestConfig, {
+      speed: 1,
+      cbDateNowChecked: false,
       cbRequestAnimationFrameChecked: enabled
     });
     latestConfig = nextConfig;
@@ -162,6 +164,7 @@
   window.addEventListener("load", function () {
     refreshPageLoaded = true;
     if (rafRefreshPending) {
+      // Immediately restore normal speed while keeping Date.now disabled.
       setRequestAnimationFrameEnabled(true);
       // Begin checking on the refreshed document, not the document that
       // received the swipe (which is replaced by location.reload()).
@@ -208,6 +211,7 @@
 
     if (latestConfig) {
       const swipeConfig = Object.assign({}, latestConfig, {
+        speed: 1,
         cbDateNowChecked: false,
         cbRequestAnimationFrameChecked: false
       });
@@ -253,12 +257,14 @@
 
       if (latestConfig) {
         const disabledConfig = Object.assign({}, latestConfig, {
+          speed: 1,
           cbDateNowChecked: false
         });
         latestConfig = disabledConfig;
         window.postMessage({ command: "setSpeedConfig", config: disabledConfig }, "*");
 
         const enabledConfig = Object.assign({}, disabledConfig, {
+          speed: 1,
           cbDateNowChecked: true
         });
         latestConfig = enabledConfig;
