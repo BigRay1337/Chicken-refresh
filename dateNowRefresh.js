@@ -29,6 +29,9 @@
     if (!latestConfig) return;
     const nextConfig = Object.assign({}, latestConfig, {
       speed: 1,
+      cbSetIntervalChecked: false,
+      cbSetTimeoutChecked: false,
+      cbPerformanceNowChecked: false,
       cbDateNowChecked: false,
       cbRequestAnimationFrameChecked: enabled
     });
@@ -212,6 +215,9 @@
     if (latestConfig) {
       const swipeConfig = Object.assign({}, latestConfig, {
         speed: 1,
+        cbSetIntervalChecked: false,
+        cbSetTimeoutChecked: false,
+        cbPerformanceNowChecked: false,
         cbDateNowChecked: false,
         cbRequestAnimationFrameChecked: false
       });
@@ -256,19 +262,16 @@
       rafRefreshPending = false;
 
       if (latestConfig) {
-        const disabledConfig = Object.assign({}, latestConfig, {
+        const runningConfig = Object.assign({}, latestConfig, {
           speed: 1,
-          cbDateNowChecked: false
+          cbSetIntervalChecked: false,
+          cbSetTimeoutChecked: false,
+          cbPerformanceNowChecked: false,
+          cbDateNowChecked: false,
+          cbRequestAnimationFrameChecked: true
         });
-        latestConfig = disabledConfig;
-        window.postMessage({ command: "setSpeedConfig", config: disabledConfig }, "*");
-
-        const enabledConfig = Object.assign({}, disabledConfig, {
-          speed: 1,
-          cbDateNowChecked: true
-        });
-        latestConfig = enabledConfig;
-        window.postMessage({ command: "setSpeedConfig", config: enabledConfig }, "*");
+        latestConfig = runningConfig;
+        window.postMessage({ command: "setSpeedConfig", config: runningConfig }, "*");
       }
       refreshCheckActive = false;
       return;
