@@ -5,77 +5,88 @@ function pageScript() {
     cbSetTimeoutChecked: false,
     cbPerformanceNowChecked: false,
     cbDateNowChecked: true,
-    cbRequestAnimationFrameChecked: true,
+    cbRequestAnimationFrameChecked: false,
   };
 
-  // Select the default fallback mode: "date" or "date".
-  const DATE_NOW_FALLBACK_SPEED = "-originalDateNow";
-  const DATE_NOW_FALLBACK_SPEEDS = Object.freeze([
-    "-dateNowValue",
-    "-dateNowValue",
-  ]);
-
   const originalClearInterval = window.clearInterval;
-  const originalclearTimeout = window.clearTimeout;
-
+  const originalClearTimeout = window.clearTimeout;
   const originalSetInterval = window.setInterval;
   const originalSetTimeout = window.setTimeout;
-
-  const originalPerformanceNow = window.performance.now.bind(
-    window.performance
-  );
-
-  const originalDateNow = Date.now;
-
+  const originalPerformanceNow = window.performance.now.bind(window.performance);
   const originalRequestAnimationFrame = window.requestAnimationFrame;
+  const originalDateNow = Date.now;
+  let previousDateNowChecked = null;
+  const STARTUP_INTERVAL_MS = 1;
+  const DATE_NOW_ZERO_SPEED_FALLBACK = 0;
+  const DATE_NOW_ADDITIONAL_SPEED_FALLBACK = 1;
+  let pageInitializing = true;
 
   let timers = [];
   const reloadTimers = () => {
-    console.log(timers);
-    const newtimers = [];
+    const newTimers = [];
+
     timers.forEach((timer) => {
       originalClearInterval(timer.id);
+
       if (timer.customTimerId) {
         originalClearInterval(timer.customTimerId);
       }
+
       if (!timer.finished) {
-        const newTimerId = originalSetInterval(
-          timer.handler,
-          speedConfig.cbSetIntervalChecked
+        const interval = pageInitializing
+          ? STARTUP_INTERVAL_MS
+          : speedConfig.cbSetIntervalChecked && speedConfig.speed > 0
             ? timer.timeout / speedConfig.speed
-            : timer.timeout,
+            : timer.timeout;
+
+        timer.customTimerId = originalSetInterval(
+          timer.handler,
+          interval,
           ...timer.args
         );
-        timer.customTimerId = newTimerId;
-        newtimers.push(timer);
+
+        newTimers.push(timer);
       }
     });
-    timers = newtimers;
+
+    timers = newTimers;
   };
 
-  // Keep Date.now() frozen until the game's upward-swipe refresh is triggered.
-  // The refresh helper sends the unlock message after the refreshed page loads.
-  let dateNowSwipeUnlocked = false;
+  // Do not reload or refresh the page when settings change.
+  originalSetTimeout(() => {
+    pageInitializing = false;
+    reloadTimers();
+  }, 0);
 
   window.addEventListener("message", (e) => {
-    if (e.data && e.data.command === "unlockDateNowAfterSwipe") {
-      dateNowSwipeUnlocked = true;
-      return;
+    if (!e.data || e.data.command !== "setSpeedConfig") return;
+
+    speedConfig = {
+      ...speedConfig,
+      ...(e.data.config || {}),
+      speed: e.data.config?.speed === undefined
+        ? speedConfig.speed
+        : (Number(e.data.config.speed) || 0),
+    };
+
+    if (previousDateNowChecked === null) {
+      previousDateNowChecked = speedConfig.cbDateNowChecked;
+    } else {
+      previousDateNowChecked = speedConfig.cbDateNowChecked;
     }
 
-    if (e.data && e.data.command === "setSpeedConfig") {
-      speedConfig = e.data.config;
-      reloadTimers();
-    }
+    reloadTimers();
   });
 
   window.postMessage({ command: "getSpeedConfig" });
 
   window.clearInterval = (id) => {
     originalClearInterval(id);
+
     timers.forEach((timer) => {
       if (timer.id == id) {
-        timer.finished = NaN;
+        timer.finished = true;
+
         if (timer.customTimerId) {
           originalClearInterval(timer.customTimerId);
         }
@@ -84,59 +95,59 @@ function pageScript() {
   };
 
   window.clearTimeout = (id) => {
-    originalclearTimeout(id);
-    timers.forEach((timer) => {
-      if (timer.id == id) {
-        timer.finished = NaN;
-        if (timer.customTimerId) {
-          originalclearTimeout(timer.customTimerId);
-        }
-      }
-    });
+    originalClearTimeout(id);
   };
 
   window.setInterval = (handler, timeout, ...args) => {
-    console.log("timeout  ", timeout);
     if (!timeout) timeout = 0;
-    const id = originalSetInterval(
-      handler,
-      speedConfig.Interval ? timeout / speedConfig.speed : timeout,
-      ...args
-    );
+
+    const interval = pageInitializing
+      ? STARTUP_INTERVAL_MS
+      : speedConfig.cbSetIntervalChecked && speedConfig.speed > 0
+        ? timeout / speedConfig.speed
+        : timeout;
+
+    const id = originalSetInterval(handler, interval, ...args);
+
     timers.push({
-      id: id,
-      handler: handler,
-      timeout: timeout,
-      args: args,
-      finished: NaN,
+      id,
+      handler,
+      timeout,
+      args,
+      finished: false,
       customTimerId: NaN,
     });
+
     return id;
   };
 
   window.setTimeout = (handler, timeout, ...args) => {
     if (!timeout) timeout = 0;
-    return originalSetTimeout(
-      handler,
-      speedConfig.cbSetTimeoutChecked ? timeout / speedConfig.speed : timeout,
-      ...args
-    );
+
+    const delay = speedConfig.cbSetTimeoutChecked && speedConfig.speed > 0
+      ? timeout / speedConfig.speed
+      : timeout;
+
+    return originalSetTimeout(handler, delay, ...args);
   };
 
   // performance.now
   (function () {
     let performanceNowValue = null;
-    let previusPerformanceNowValue = null;
+    let previousPerformanceNowValue = null;
+
     window.performance.now = () => {
       const originalValue = originalPerformanceNow();
-      if (performanceNowValue) {
+
+      if (performanceNowValue !== null) {
         performanceNowValue +=
-          (originalValue - previusPerformanceNowValue) *
+          (originalValue - previousPerformanceNowValue) *
           (speedConfig.cbPerformanceNowChecked ? speedConfig.speed : 1);
       } else {
         performanceNowValue = originalValue;
       }
-      previusPerformanceNowValue = originalValue;
+
+      previousPerformanceNowValue = originalValue;
       return Math.floor(performanceNowValue);
     };
   })();
@@ -144,26 +155,44 @@ function pageScript() {
   // Date.now
   (function () {
     let dateNowValue = null;
-    let previusDateNowValue = null;
+    let previousDateNowValue = null;
+    let fallbackStartedAt = null;
+    const DATE_NOW_FALLBACK_SPACING_MS = 242.80;
+    const DATE_NOW_SPACING_ADDITIONAL_FALLBACK_MS = 0.10;
+    const DATE_NOW_SPACING_ADDITIONAL_FALLBACK_SPEED = 0.1;
 
     Date.now = () => {
       const originalValue = originalDateNow();
+      let multiplier;
 
-      if (dateNowValue === null) {
+      if (speedConfig.cbDateNowChecked) {
+        fallbackStartedAt = null;
+        multiplier = speedConfig.speed;
+      } else {
+        const fallbackNow = originalPerformanceNow();
+
+        if (fallbackStartedAt === null) {
+          fallbackStartedAt = fallbackNow;
+        }
+
+        const fallbackElapsed = fallbackNow - fallbackStartedAt;
+        if (fallbackElapsed >= DATE_NOW_FALLBACK_SPACING_MS + DATE_NOW_SPACING_ADDITIONAL_FALLBACK_MS) {
+          multiplier = DATE_NOW_ADDITIONAL_SPEED_FALLBACK;
+        } else if (fallbackElapsed >= DATE_NOW_FALLBACK_SPACING_MS) {
+          multiplier = DATE_NOW_SPACING_ADDITIONAL_FALLBACK_SPEED;
+        } else {
+          multiplier = DATE_NOW_ZERO_SPEED_FALLBACK;
+        }
+      }
+
+      if (dateNowValue !== null) {
+        dateNowValue += (originalValue - previousDateNowValue) * multiplier;
+      } else {
         dateNowValue = originalValue;
-      } else if (!speedConfig.cbDateNowChecked || dateNowSwipeUnlocked) {
-        dateNowValue += originalValue - previusDateNowValue;
       }
 
-      previusDateNowValue = originalValue;
-
-      // Keep the frozen game clock at a fixed negative dateNowValue.
-      // After the upward swipe unlocks it, return the advancing clock.
-      if (speedConfig.cbDateNowChecked && !dateNowSwipeUnlocked) {
-        return Math.floor(-dateNowValue);
-      }
-
-      return Math.floor(dateNowValue);
+      previousDateNowValue = originalValue;
+      return Math.floor(0 + dateNowValue);
     };
   })();
 
@@ -172,38 +201,48 @@ function pageScript() {
     let disableRequestAnimationFrame = false;
     const callbackFunctions = [];
     const callbackTick = [];
+
     window.requestAnimationFrame = (callback) => {
       if (disableRequestAnimationFrame) return 1;
-      return originalRequestAnimationFrame((timestamp) => {
+
+      return originalRequestAnimationFrame(() => {
         const index = callbackFunctions.indexOf(callback);
         let tickFrame = null;
-        if (index == -1) {
+
+        if (index === -1) {
           callbackFunctions.push(callback);
           callbackTick.push(0);
           callback(performance.now());
-        } else if (speedConfig.cbRequestAnimationFrameChecked) {
-          tickFrame = callbackTick[index];
-          tickFrame += speedConfig.speed;
+          return;
+        }
+
+        if (speedConfig.cbRequestAnimationFrameChecked) {
+          tickFrame = callbackTick[index] + speedConfig.speed;
 
           if (tickFrame >= 1) {
             const startTime = originalPerformanceNow();
+
             while (tickFrame >= 1) {
               try {
                 callback(performance.now());
               } catch (e) {
                 console.error(e);
               }
+
               disableRequestAnimationFrame = true;
               tickFrame -= 1;
+
               if (originalPerformanceNow() - startTime > 15) {
                 tickFrame = 0;
                 break;
               }
             }
+
             disableRequestAnimationFrame = false;
           } else {
             window.requestAnimationFrame(callback);
           }
+
           callbackTick[index] = tickFrame;
         } else {
           callback(performance.now());
@@ -214,3 +253,1596 @@ function pageScript() {
 }
 
 pageScript();
+;
+;
+;
+;
+;
+;
+;
+;
+
+;
+;
+
+;
+;
+
+;
+
+
+
+
+
+
+;
+;
+
+;
+;
+
+
+
+
+
+;
+
+;
+;
+
+
+
+
+
+;
+;
+
+;
+;
+
+
+
+
+
+
+
+;
+;
+
+;
+;
+
+
+
+
+
+
+;
+
+;
+;
+
+
+
+
+
+
+
+;
+
+;
+;
+
+
+
+
+
+
+
+
+
+;
+;
+
+
+
+
+
+
+
+;
+
+;
+;
+
+
+
+
+
+
+
+;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
