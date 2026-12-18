@@ -1,41 +1,28 @@
-// Keeps Date.now disabled after the swipe-triggered refresh completes.
-// Loaded before dateNowRefresh.js; original game timing scripts stay unchanged.
+// Keep the game frozen on initial load. The first upward swipe permanently
+// releases the freeze for this tab session, including after the refresh reload.
 (function () {
   "use strict";
 
   const SWIPE_UP_THRESHOLD_PX = 30;
-  // Preserve the browser's native clock before pageScript.js replaces Date.now.
-  if (!window.__chickenNativeDateNow) {
-    Object.defineProperty(window, "__chickenNativeDateNow", {
-      value: Date.now.bind(Date),
-      configurable: false,
-      enumerable: false,
-      writable: false
-    });
-  }
-
-  const STATE_KEY = "__chicken_date_now_swipe_latch";
+  const STATE_KEY = "__chicken_game_unfrozen_after_swipe";
   let touchStartY = null;
-  let swipeLatch = false;
-  let sawRefreshDisabledConfig = false;
+  let unfrozen = false;
 
   try {
-    swipeLatch = sessionStorage.getItem(STATE_KEY) === "1";
+    unfrozen = sessionStorage.getItem(STATE_KEY) === "1";
   } catch (error) {
-    // Storage may be unavailable; this-page behavior still works.
+    // Storage may be unavailable in restricted browsing contexts.
   }
 
-  function saveLatch(enabled) {
-    swipeLatch = enabled;
-    try {
-      if (enabled) {
-        sessionStorage.setItem(STATE_KEY, "1");
-      } else {
-        sessionStorage.removeItem(STATE_KEY);
-      }
-    } catch (error) {
-      // Ignore restricted-storage errors.
-    }
+  function applyFreezeState(config) {
+    if (!unfrozen || !config) return config;
+    // Unchecked timing sources run at native speed; speed=0 no longer freezes them.
+    config.cbSetIntervalChecked = false;
+    config.cbSetTimeoutChecked = false;
+    config.cbPerformanceNowChecked = false;
+    config.cbDateNowChecked = false;
+    config.cbRequestAnimationFrameChecked = false;
+    return config;
   }
 
   window.addEventListener("touchstart", function (event) {
@@ -46,39 +33,30 @@
     touchStartY = event.touches[0].clientY;
   }, { capture: true, passive: true });
 
-  // Capture phase runs before dateNowRefresh.js handles the same swipe.
   window.addEventListener("touchend", function (event) {
     if (touchStartY === null || !event.changedTouches || !event.changedTouches.length) {
       touchStartY = null;
       return;
     }
 
-    const distance = touchStartY - event.changedTouches[0].clientY;
+    const swipeUpDistance = touchStartY - event.changedTouches[0].clientY;
     touchStartY = null;
+    if (swipeUpDistance < SWIPE_UP_THRESHOLD_PX) return;
 
-    if (distance >= SWIPE_UP_THRESHOLD_PX) {
-      saveLatch(true);
-      sawRefreshDisabledConfig = false;
+    unfrozen = true;
+    try {
+      sessionStorage.setItem(STATE_KEY, "1");
+    } catch (error) {
+      // The current-page release still works without session storage.
     }
   }, { capture: true, passive: true });
 
-  // Intercept only the refresh-completion attempt to turn Date.now back on.
-  // Once that attempted re-enable is blocked, normal popup toggles work again.
+  // Capture before pageScript.js receives the config. This also prevents the
+  // refresh-completion code from accidentally turning the freeze back on.
   window.addEventListener("message", function (event) {
     const data = event && event.data;
-    if (!data || data.command !== "setSpeedConfig" || !data.config || !swipeLatch) {
-      return;
-    }
-
-    if (data.config.cbDateNowChecked === false) {
-      sawRefreshDisabledConfig = true;
-      return;
-    }
-
-    if (data.config.cbDateNowChecked === true && sawRefreshDisabledConfig) {
-      data.config.cbDateNowChecked = false;
-      saveLatch(false);
-      sawRefreshDisabledConfig = false;
+    if (data && data.command === "setSpeedConfig" && data.config) {
+      applyFreezeState(data.config);
     }
   }, true);
 })();
