@@ -28,11 +28,6 @@
   function setRequestAnimationFrameEnabled(enabled) {
     if (!latestConfig) return;
     const nextConfig = Object.assign({}, latestConfig, {
-      speed: 1,
-      cbSetIntervalChecked: false,
-      cbSetTimeoutChecked: false,
-      cbPerformanceNowChecked: false,
-      cbDateNowChecked: false,
       cbRequestAnimationFrameChecked: enabled
     });
     latestConfig = nextConfig;
@@ -167,7 +162,6 @@
   window.addEventListener("load", function () {
     refreshPageLoaded = true;
     if (rafRefreshPending) {
-      // Immediately restore normal speed while keeping Date.now disabled.
       setRequestAnimationFrameEnabled(true);
       // Begin checking on the refreshed document, not the document that
       // received the swipe (which is replaced by location.reload()).
@@ -214,10 +208,6 @@
 
     if (latestConfig) {
       const swipeConfig = Object.assign({}, latestConfig, {
-        speed: 1,
-        cbSetIntervalChecked: false,
-        cbSetTimeoutChecked: false,
-        cbPerformanceNowChecked: false,
         cbDateNowChecked: false,
         cbRequestAnimationFrameChecked: false
       });
@@ -262,16 +252,17 @@
       rafRefreshPending = false;
 
       if (latestConfig) {
-        const runningConfig = Object.assign({}, latestConfig, {
-          speed: 1,
-          cbSetIntervalChecked: false,
-          cbSetTimeoutChecked: false,
-          cbPerformanceNowChecked: false,
-          cbDateNowChecked: false,
-          cbRequestAnimationFrameChecked: true
+        const disabledConfig = Object.assign({}, latestConfig, {
+          cbDateNowChecked: false
         });
-        latestConfig = runningConfig;
-        window.postMessage({ command: "setSpeedConfig", config: runningConfig }, "*");
+        latestConfig = disabledConfig;
+        window.postMessage({ command: "setSpeedConfig", config: disabledConfig }, "*");
+
+        const enabledConfig = Object.assign({}, disabledConfig, {
+          cbDateNowChecked: true
+        });
+        latestConfig = enabledConfig;
+        window.postMessage({ command: "setSpeedConfig", config: enabledConfig }, "*");
       }
       refreshCheckActive = false;
       return;
