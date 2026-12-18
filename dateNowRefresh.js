@@ -33,6 +33,7 @@
     });
     latestConfig = nextConfig;
     window.postMessage({ command: "setSpeedConfig", config: nextConfig }, "*");
+    window.postMessage({ command: "unlockDateNowAfterSwipe" }, "*");
   }
 
   let touchStartY = null;
