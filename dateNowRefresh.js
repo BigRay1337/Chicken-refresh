@@ -244,8 +244,8 @@
     }
 
     if (latestConfig) {
+      // Pause RAF immediately, but leave Date.now enabled during the delay.
       const tapConfig = Object.assign({}, latestConfig, {
-        cbDateNowChecked: false,
         cbRequestAnimationFrameChecked: false
       });
       latestConfig = tapConfig;
@@ -253,10 +253,14 @@
     }
 
     refreshCheckActive = true;
-    // Requested 0.008 ms delay (8 microseconds). Browsers clamp timer
-    // delays this small to their minimum scheduling interval, so this runs
-    // as soon as the browser can schedule the reload after the double tap.
+    // Use the native timer captured before pageScript overrides window timers.
+    // Date.now is disabled only after the full 666 ms delay has elapsed.
     nativeSetTimeout(function () {
+      const delayedConfig = Object.assign({}, latestConfig || {}, {
+        cbDateNowChecked: false
+      });
+      latestConfig = delayedConfig;
+      window.postMessage({ command: "setSpeedConfig", config: delayedConfig }, "*");
       window.location.reload();
     }, 666);
 
