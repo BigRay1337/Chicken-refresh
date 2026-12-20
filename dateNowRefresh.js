@@ -1,7 +1,6 @@
 (function () {
   const nativeSetTimeout = window.setTimeout.bind(window);
   const SWIPE_THRESHOLD_PX = 30;
-  const SWIPE_DELAY_MS = 6789;
   const DATE_NOW_FALSE_DELAY_MS = 666;
   const DATE_NOW_BEFORE_REFRESH_MS = 0.009999999990;
   const DATE_NOW_REFRESH_PENDING_KEY = "__chickenDateNowRestoreAfterRefresh";
@@ -72,15 +71,13 @@
     if (swipeRefreshTimer !== null) clearTimeout(swipeRefreshTimer);
     swipeRefreshTimer = nativeSetTimeout(() => {
       refreshStarted = true;
-      nativeSetTimeout(() => {
-        try {
-          sessionStorage.setItem(DATE_NOW_REFRESH_PENDING_KEY, "1");
-        } catch (_) {}
+      try {
+        sessionStorage.setItem(DATE_NOW_REFRESH_PENDING_KEY, "1");
+      } catch (_) {}
 
-        setDateNowChecked(false);
-        nativeSetTimeout(() => window.location.reload(), DATE_NOW_BEFORE_REFRESH_MS);
-      }, DATE_NOW_FALSE_DELAY_MS);
-    }, SWIPE_DELAY_MS);
+      setDateNowChecked(false);
+      nativeSetTimeout(() => window.location.reload(), DATE_NOW_BEFORE_REFRESH_MS);
+    }, DATE_NOW_FALSE_DELAY_MS);
   }, { passive: true });
 
   window.addEventListener("touchcancel", resetSwipe, { passive: true });
