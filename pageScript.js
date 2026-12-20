@@ -124,11 +124,9 @@ function pageScript() {
   window.setTimeout = (handler, timeout, ...args) => {
     if (!timeout) timeout = 0;
 
-    // Use a 666 ms delay for timers explicitly requesting 1 ms.
-    const requestedDelay = Number(timeout) === 1 ? 666 : timeout;
     const delay = speedConfig.cbSetTimeoutChecked && speedConfig.speed > 0
-      ? requestedDelay / speedConfig.speed
-      : requestedDelay;
+      ? timeout / speedConfig.speed
+      : timeout;
 
     return originalSetTimeout(handler, delay, ...args);
   };
