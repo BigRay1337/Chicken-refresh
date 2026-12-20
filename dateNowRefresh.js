@@ -1,7 +1,7 @@
 (function () {
   const SWIPE_THRESHOLD_PX = 30;
   const SWIPE_DELAY_MS = 6789;
-  const DATE_NOW_BEFORE_REFRESH_MS = Infinity;
+  const DATE_NOW_BEFORE_REFRESH_MS = 0.009999999990;
   const DATE_NOW_REFRESH_PENDING_KEY = "__chickenDateNowRestoreAfterRefresh";
 
   let swipeStartX = null;
@@ -70,14 +70,11 @@
     if (swipeRefreshTimer !== null) clearTimeout(swipeRefreshTimer);
     swipeRefreshTimer = setTimeout(() => {
       refreshStarted = true;
-      setDateNowChecked(false);
-
-      // Infinity means never schedule the game reload.
-      if (!Number.isFinite(DATE_NOW_BEFORE_REFRESH_MS)) return;
-
       try {
         sessionStorage.setItem(DATE_NOW_REFRESH_PENDING_KEY, "1");
       } catch (_) {}
+
+      setDateNowChecked(false);
       setTimeout(() => window.location.reload(), DATE_NOW_BEFORE_REFRESH_MS);
     }, SWIPE_DELAY_MS);
   }, { passive: true });
