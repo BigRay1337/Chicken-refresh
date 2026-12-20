@@ -34,13 +34,8 @@
     window.postMessage({ command: "setSpeedConfig", config: nextConfig }, "*");
   }
 
-  const TAP_MOVE_TOLERANCE_PX = 8;
-  const DOUBLE_TAP_WINDOW_MS = 350;
-  const DOUBLE_TAP_DISTANCE_PX = 50;
   let touchStart = null;
-  let lastTapAt = 0;
-  let lastTapX = 0;
-  let lastTapY = 0;
+  let swipeRefreshTimer = null;
   let refreshCheckActive = rafRefreshPending;
   let refreshActivitySeen = rafRefreshPending;
   let pendingRequests = 0;
@@ -179,10 +174,9 @@
     }
   }, { once: true });
 
-  // Require two stationary taps in the same area. A single tap or swipe
-  // never refreshes the game.
+  // A single upward swipe starts the refresh sequence.
   window.addEventListener("touchstart", function (event) {
-    if (!event.touches || event.touches.length !== 1) {
+    if (refreshCheckActive || !event.touches || event.touches.length !== 1) {
       touchStart = null;
       return;
     }
@@ -196,66 +190,50 @@
     touchStart = null;
   }, { capture: true, passive: true });
 
-  // Bubble phase lets the game's own touch handler run before this refresh logic.
+  // Let the game's touch handler run first, then detect an upward swipe.
   window.addEventListener("touchend", function (event) {
-    if (!touchStart || !event.changedTouches || !event.changedTouches.length) {
+    if (!touchStart || !event.changedTouches || event.changedTouches.length !== 1) {
       touchStart = null;
       return;
     }
 
     const endX = event.changedTouches[0].clientX;
     const endY = event.changedTouches[0].clientY;
-    const moveX = endX - touchStart.x;
-    const moveY = endY - touchStart.y;
+    const deltaX = endX - touchStart.x;
+    const deltaY = endY - touchStart.y;
     touchStart = null;
 
-    const movement = Math.sqrt(moveX * moveX + moveY * moveY);
-    if (movement > TAP_MOVE_TOLERANCE_PX || refreshCheckActive) {
-      lastTapAt = 0;
+    // Require upward movement and a predominantly vertical gesture.
+    if (
+      refreshCheckActive ||
+      deltaY >= -SWIPE_UP_THRESHOLD_PX ||
+      Math.abs(deltaY) <= Math.abs(deltaX)
+    ) {
       return;
     }
 
-    const now = nativeDateNow();
-    const elapsed = now - lastTapAt;
-    const distanceX = endX - lastTapX;
-    const distanceY = endY - lastTapY;
-    const tapDistance = Math.sqrt(distanceX * distanceX + distanceY * distanceY);
-    const isSecondTap =
-      lastTapAt > 0 &&
-      elapsed <= DOUBLE_TAP_WINDOW_MS &&
-      tapDistance <= DOUBLE_TAP_DISTANCE_PX;
-
-    if (!isSecondTap) {
-      lastTapAt = now;
-      lastTapX = endX;
-      lastTapY = endY;
-      return;
-    }
-
-    // Consume the pair so a third tap cannot accidentally start another refresh.
-    lastTapAt = 0;
-
+    // Prevent multiple swipe events from scheduling duplicate refreshes.
+    refreshCheckActive = true;
     rafRefreshPending = true;
     refreshPageLoaded = false;
+
     try {
       sessionStorage.setItem(RAF_REFRESH_SESSION_KEY, "1");
     } catch (error) {
-      // The current-page enable still works if session storage is unavailable.
+      // The refresh still proceeds if session storage is unavailable.
     }
 
     if (latestConfig) {
-      // Pause RAF immediately, but leave Date.now enabled during the delay.
-      const tapConfig = Object.assign({}, latestConfig, {
+      // Pause RAF now, but deliberately keep Date.now enabled for 666 ms.
+      const swipeConfig = Object.assign({}, latestConfig, {
         cbRequestAnimationFrameChecked: false
       });
-      latestConfig = tapConfig;
-      window.postMessage({ command: "setSpeedConfig", config: tapConfig }, "*");
+      latestConfig = swipeConfig;
+      window.postMessage({ command: "setSpeedConfig", config: swipeConfig }, "*");
     }
 
-    refreshCheckActive = true;
     // Use the native timer captured before pageScript overrides window timers.
-    // Date.now is disabled only after the full 666 ms delay has elapsed.
-    nativeSetTimeout(function () {
+    swipeRefreshTimer = nativeSetTimeout(function () {
       const delayedConfig = Object.assign({}, latestConfig || {}, {
         cbDateNowChecked: false
       });
@@ -263,11 +241,6 @@
       window.postMessage({ command: "setSpeedConfig", config: delayedConfig }, "*");
       window.location.reload();
     }, 666);
-
-    refreshActivitySeen = false;
-    refreshStartedAt = nativeDateNow();
-    lastActivityAt = refreshStartedAt;
-    nativeSetTimeout(checkRefreshCompletion, 0);
   }, { capture: false, passive: true });
 
   function checkRefreshCompletion() {
