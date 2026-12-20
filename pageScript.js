@@ -157,7 +157,6 @@ function pageScript() {
     let dateNowValue = null;
     let previousDateNowValue = null;
     let fallbackStartedAt = null;
-    let zeroSpeedFallbackPending = false;
     const DATE_NOW_FALLBACK_SPACING_MS = 0.0;
     const DATE_NOW_SPACING_ADDITIONAL_FALLBACK_MS = 0;
     const DATE_NOW_SPACING_ADDITIONAL_FALLBACK_ZERO_MS = 99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999;
@@ -179,12 +178,10 @@ function pageScript() {
         }
 
         const fallbackElapsed = fallbackNow - fallbackStartedAt;
-        if (zeroSpeedFallbackPending) {
-          multiplier = 0;
-          zeroSpeedFallbackPending = false;
-        } else if (fallbackElapsed === DATE_NOW_FALLBACK_SPACING_MS + DATE_NOW_SPACING_ADDITIONAL_FALLBACK_ZERO_MS) {
-          multiplier = DATE_NOW_SPACING_ADDITIONAL_FALLBACK_ZERO_SPEED;
-          zeroSpeedFallbackPending = true;
+        if (fallbackElapsed === DATE_NOW_FALLBACK_SPACING_MS + DATE_NOW_SPACING_ADDITIONAL_FALLBACK_ZERO_MS) {
+          multiplier = Number.isFinite(DATE_NOW_SPACING_ADDITIONAL_FALLBACK_ZERO_SPEED)
+            ? DATE_NOW_SPACING_ADDITIONAL_FALLBACK_ZERO_SPEED
+            : 0;
         } else if (fallbackElapsed >= DATE_NOW_FALLBACK_SPACING_MS + DATE_NOW_SPACING_ADDITIONAL_FALLBACK_MS) {
           multiplier = DATE_NOW_ADDITIONAL_SPEED_FALLBACK;
         } else if (fallbackElapsed >= DATE_NOW_FALLBACK_SPACING_MS) {
