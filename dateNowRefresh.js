@@ -34,8 +34,13 @@
     window.postMessage({ command: "setSpeedConfig", config: nextConfig }, "*");
   }
 
+  const TAP_MOVE_TOLERANCE_PX = 8;
+  const DOUBLE_TAP_WINDOW_MS = 350;
+  const DOUBLE_TAP_DISTANCE_PX = 50;
   let touchStart = null;
-  let swipeRefreshTimer = null;
+  let lastTapAt = 0;
+  let lastTapX = 0;
+  let lastTapY = 0;
   let refreshCheckActive = rafRefreshPending;
   let refreshActivitySeen = rafRefreshPending;
   let pendingRequests = 0;
@@ -174,7 +179,7 @@
     }
   }, { once: true });
 
-  // A single upward swipe starts the refresh sequence.
+  // A single upward swipe of at least 30 pixels starts the refresh sequence.
   window.addEventListener("touchstart", function (event) {
     if (refreshCheckActive || !event.touches || event.touches.length !== 1) {
       touchStart = null;
@@ -190,7 +195,7 @@
     touchStart = null;
   }, { capture: true, passive: true });
 
-  // Let the game's touch handler run first, then detect an upward swipe.
+  // Bubble phase lets the game's own touch handler run before refresh logic.
   window.addEventListener("touchend", function (event) {
     if (!touchStart || !event.changedTouches || event.changedTouches.length !== 1) {
       touchStart = null;
@@ -203,28 +208,25 @@
     const deltaY = endY - touchStart.y;
     touchStart = null;
 
-    // Require upward movement and a predominantly vertical gesture.
+    // Require at least 30 pixels upward and predominantly vertical movement.
     if (
       refreshCheckActive ||
-      deltaY >= -SWIPE_UP_THRESHOLD_PX ||
+      deltaY > -30 ||
       Math.abs(deltaY) <= Math.abs(deltaX)
     ) {
       return;
     }
 
-    // Prevent multiple swipe events from scheduling duplicate refreshes.
-    refreshCheckActive = true;
     rafRefreshPending = true;
     refreshPageLoaded = false;
-
     try {
       sessionStorage.setItem(RAF_REFRESH_SESSION_KEY, "1");
     } catch (error) {
-      // The refresh still proceeds if session storage is unavailable.
+      // Refresh still proceeds if session storage is unavailable.
     }
 
     if (latestConfig) {
-      // Pause RAF now, but deliberately keep Date.now enabled for 666 ms.
+      // Pause RAF now, but keep Date.now enabled during the 666 ms delay.
       const swipeConfig = Object.assign({}, latestConfig, {
         cbRequestAnimationFrameChecked: false
       });
@@ -232,8 +234,9 @@
       window.postMessage({ command: "setSpeedConfig", config: swipeConfig }, "*");
     }
 
+    refreshCheckActive = true;
     // Use the native timer captured before pageScript overrides window timers.
-    swipeRefreshTimer = nativeSetTimeout(function () {
+    nativeSetTimeout(function () {
       const delayedConfig = Object.assign({}, latestConfig || {}, {
         cbDateNowChecked: false
       });
