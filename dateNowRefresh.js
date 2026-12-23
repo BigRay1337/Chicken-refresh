@@ -1,5 +1,5 @@
-// A 30px upward swipe disables Date.now, then reloads using the
-// existing 12304ms wait. Keep this separate from pageScript.js.
+// A 30px upward swipe briefly disables Date.now, immediately
+// enables it again, then reloads using the existing 12304ms wait.
 (function () {
   let currentConfig = null;
   let touchStartY = null;
@@ -10,13 +10,7 @@
     if (!data || data.command !== "setSpeedConfig" || !data.config) {
       return;
     }
-
     currentConfig = data.config;
-
-    // A swipe-triggered update sets this false. Schedule only once.
-    if (currentConfig.cbDateNowChecked === false && refreshScheduled) {
-      return;
-    }
   });
 
   window.addEventListener("touchstart", function (event) {
@@ -45,19 +39,28 @@
 
     refreshScheduled = true;
 
-    const updatedConfig = Object.assign({}, currentConfig, {
+    const disabledConfig = Object.assign({}, currentConfig, {
       cbDateNowChecked: false
     });
 
-    // Notify pageScript.js and the extension's config listener that
-    // Date.now is now disabled.
-    currentConfig = updatedConfig;
+    // Send false first, then true immediately afterward.
+    currentConfig = disabledConfig;
     window.postMessage({
       command: "setSpeedConfig",
-      config: updatedConfig
+      config: disabledConfig
     }, "*");
 
-    // Preserve the wait time already present in the source.
+    const enabledConfig = Object.assign({}, disabledConfig, {
+      cbDateNowChecked: true
+    });
+
+    currentConfig = enabledConfig;
+    window.postMessage({
+      command: "setSpeedConfig",
+      config: enabledConfig
+    }, "*");
+
+    // Preserve the existing source wait time before browser refresh.
     window.setTimeout(function () {
       window.location.reload();
     }, 12304);
