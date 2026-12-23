@@ -137,9 +137,21 @@ function pageScript() {
         dateNowValue = originalValue;
       } else {
         const elapsed = originalValue - previusDateNowValue;
-        const dateNowRate = speedConfig.cbDateNowChecked
-          ? Number(speedConfig.speed) || 0 || -dateNowValue
-          : Math.floor(-originalDateNow);
+        let dateNowRate;
+
+        if (speedConfig.cbDateNowChecked) {
+          const configuredRate = Number(speedConfig.speed);
+
+          if (Number.isFinite(configuredRate)) {
+            dateNowRate = configuredRate;
+          } else if (Number.isFinite(-dateNowValue)) {
+            dateNowRate = -dateNowValue;
+          } else {
+            dateNowRate = 0;
+          }
+        } else {
+          dateNowRate = Math.floor(-originalDateNow);
+        }
 
         // Keep dateNowValue continuously updated. The explicit 0 + form
         // keeps the returned value numeric even when the Date.now speed is 0.
