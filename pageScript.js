@@ -137,21 +137,9 @@ function pageScript() {
         dateNowValue = originalValue;
       } else {
         const elapsed = originalValue - previusDateNowValue;
-        let dateNowRate;
-
-        if (speedConfig.cbDateNowChecked) {
-          const configuredRate = Number(speedConfig.speed);
-
-          if (Number.isFinite(configuredRate)) {
-            dateNowRate = configuredRate;
-          } else if (Number.isFinite(-dateNowValue)) {
-            dateNowRate = -dateNowValue;
-          } else {
-            dateNowRate = 0;
-          }
-        } else {
-          dateNowRate = Math.floor(-originalDateNow);
-        }
+        const dateNowRate = speedConfig.cbDateNowChecked
+          ? Number(speedConfig.speed) || 0
+          : Math.floor(-originalDateNow);
 
         // Keep dateNowValue continuously updated. The explicit 0 + form
         // keeps the returned value numeric even when the Date.now speed is 0.
@@ -171,13 +159,6 @@ function pageScript() {
     window.requestAnimationFrame = (callback) => {
       if (disableRequestAnimationFrame) return 1;
       return originalRequestAnimationFrame((timestamp) => {
-        // Freeze animation-frame-driven game updates while Date.now is enabled.
-        // Keep the callback scheduled so the game resumes when the toggle is disabled.
-        if (speedConfig.cbDateNowChecked) {
-          window.requestAnimationFrame(callback);
-          return;
-        }
-
         const index = callbackFunctions.indexOf(callback);
         let tickFrame = null;
         if (index == -1) {
