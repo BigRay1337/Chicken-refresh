@@ -4,12 +4,12 @@ let speedConfig = {
   cbSetTimeoutChecked: false,
   cbPerformanceNowChecked: false,
   cbDateNowChecked: true,
-  cbRequestAnimationFrameChecked: true,
+  cbRequestAnimationFrameChecked: false,
 };
 
 chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
   if (request.command == "setSpeedConfig") {
-    speedConfig = { ...speedConfig, ...(request.config || {}) };
+    speedConfig = request.config;
     window.postMessage(request);
   } else if (request.command == "getSpeedConfig") {
     sendResponse(speedConfig);
@@ -23,4 +23,4 @@ window.addEventListener("message", (e) => {
       config: speedConfig,
     });
   }
-});;
+});
