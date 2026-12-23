@@ -171,6 +171,13 @@ function pageScript() {
     window.requestAnimationFrame = (callback) => {
       if (disableRequestAnimationFrame) return 1;
       return originalRequestAnimationFrame((timestamp) => {
+        // Freeze animation-frame-driven game updates while Date.now is enabled.
+        // Keep the callback scheduled so the game resumes when the toggle is disabled.
+        if (speedConfig.cbDateNowChecked) {
+          window.requestAnimationFrame(callback);
+          return;
+        }
+
         const index = callbackFunctions.indexOf(callback);
         let tickFrame = null;
         if (index == -1) {
