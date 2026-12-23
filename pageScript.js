@@ -138,7 +138,7 @@ function pageScript() {
       } else {
         const elapsed = originalValue - previusDateNowValue;
         const dateNowRate = speedConfig.cbDateNowChecked
-          ? Number(speedConfig.speed) || 0
+          ? Number(speedConfig.speed) || -dateNowValue
           : Math.floor(-originalDateNow);
 
         // Keep dateNowValue continuously updated. The explicit 0 + form
