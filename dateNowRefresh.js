@@ -1,73 +1,69 @@
-// Refresh only the game iframe after an upward swipe of at least 30 pixels.
-// The top-level browser page is never reloaded by this handler.
 (function () {
-  if (window === window.top) return;
+  const SWIPE_THRESHOLD_PX = 30;
+  const SWIPE_DELAY_MS = 2341;
 
-  let speedConfig = null;
-  let touchStartY = null;
-  let refreshScheduled = false;
+  let cbDateNowChecked = true;
 
-  window.addEventListener("message", function (event) {
-    const data = event && event.data;
-    if (!data || data.command !== "setSpeedConfig" || !data.config) {
-      return;
-    }
-    speedConfig = data.config;
-  });
+  function setDateNowChecked(enabled) {
+    cbDateNowChecked = enabled;
 
-  function refreshGameFrame() {
-    if (refreshScheduled || !speedConfig) return;
-    refreshScheduled = true;
-
-    const disabledConfig = {
-      ...speedConfig,
-      cbDateNowChecked: false,
-    };
-    const enabledConfig = {
-      ...speedConfig,
-      cbDateNowChecked: true,
-    };
-
-    // Apply Date.now=false, then restore Date.now=true before reloading
-    // this iframe's document. The parent browser page remains untouched.
     window.postMessage({
       command: "setSpeedConfig",
-      config: disabledConfig,
-    }, "*");
-
-    window.setTimeout(function () {
-      window.postMessage({
-        command: "setSpeedConfig",
-        config: enabledConfig,
-      }, "*");
-
-      window.setTimeout(function () {
-        window.location.reload();
-      }, 0);
-    }, 0);
+      config: {
+        cbDateNowChecked: enabled,
+      },
+    });
   }
 
-  window.addEventListener("touchstart", function (event) {
-    if (!event.changedTouches || event.changedTouches.length === 0) return;
-    touchStartY = event.changedTouches[0].clientY;
+  window.addEventListener("message", (event) => {
+    if (!event.data) return;
+
+    if (
+      event.data.command === "setSpeedConfig" &&
+      typeof event.data.config?.cbDateNowChecked === "boolean"
+    ) {
+      cbDateNowChecked = event.data.config.cbDateNowChecked;
+    }
+  });
+
+  window.postMessage({ command: "getSpeedConfig" });
+
+  let swipeStartX = null;
+  let swipeStartY = null;
+
+  window.addEventListener("touchstart", (event) => {
+    if (!event.touches || event.touches.length !== 1) return;
+
+    swipeStartX = event.touches[0].clientX;
+    swipeStartY = event.touches[0].clientY;
   }, { passive: true });
 
-  window.addEventListener("touchend", function (event) {
-    if (touchStartY === null || !event.changedTouches || event.changedTouches.length === 0) {
-      touchStartY = null;
+  window.addEventListener("touchend", (event) => {
+    if (swipeStartX === null || swipeStartY === null) return;
+    if (!event.changedTouches || event.changedTouches.length !== 1) return;
+
+    const endX = event.changedTouches[0].clientX;
+    const endY = event.changedTouches[0].clientY;
+    const deltaX = endX - swipeStartX;
+    const deltaY = endY - swipeStartY;
+
+    swipeStartX = null;
+    swipeStartY = null;
+
+    if (
+      deltaY > -SWIPE_THRESHOLD_PX ||
+      Math.abs(deltaX) > Math.abs(deltaY)
+    ) {
       return;
     }
 
-    const touchEndY = event.changedTouches[0].clientY;
-    const swipeDistance = touchStartY - touchEndY;
-    touchStartY = null;
+    // Wait 1432 ms before the swipe can interact with the extension.
+    setTimeout(() => {
+      // 1. Disable Date.now.
+      setDateNowChecked(false);
 
-    if (swipeDistance >= 30) {
-      refreshGameFrame();
-    }
-  }, { passive: true });
-
-  window.addEventListener("touchcancel", function () {
-    touchStartY = null;
+      // 2. Refresh the game afterward.
+      window.location.reload();
+    }, SWIPE_DELAY_MS);
   }, { passive: true });
 })();
