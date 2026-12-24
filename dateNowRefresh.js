@@ -1,5 +1,5 @@
-// Only run inside an iframe so each qualifying sequence reloads the game
-// frame itself, not the surrounding browser page or tab.
+// Refresh only the game iframe. A 30 px upward swipe arms one
+// separate stationary (0 px) touch, which reloads this iframe only.
 (function () {
   "use strict";
 
@@ -23,42 +23,70 @@
   window.addEventListener("touchstart", function (event) {
     if (refreshing) return;
 
+    // Require one finger for each gesture; ignore multitouch starts.
     if (event.touches && event.touches.length === 1) {
+      const touch = event.touches[0];
       touchStart = {
-        x: event.touches[0].clientX,
-        y: event.touches[0].clientY
+        id: touch.identifier,
+        x: touch.clientX,
+        y: touch.clientY,
+        maxUp: 0,
+        moved: false
       };
     } else {
       touchStart = null;
     }
   }, { capture: true, passive: true });
 
-  // Capture touchend early so game handlers cannot swallow the gesture.
+  // Track movement during the gesture, not just the final touchend position.
+  window.addEventListener("touchmove", function (event) {
+    if (!touchStart || refreshing) return;
+
+    const touch = Array.from(event.touches || []).find(function (item) {
+      return item.identifier === touchStart.id;
+    });
+    if (!touch) return;
+
+    const dx = touch.clientX - touchStart.x;
+    const dy = touchStart.y - touch.clientY;
+    if (dx !== 0 || dy !== 0) touchStart.moved = true;
+    if (dy > touchStart.maxUp) touchStart.maxUp = dy;
+  }, { capture: true, passive: true });
+
   window.addEventListener("touchend", function (event) {
-    if (refreshing || !touchStart || !event.changedTouches || !event.changedTouches.length) {
+    if (refreshing || !touchStart || !event.changedTouches) {
       touchStart = null;
       return;
     }
 
-    const touch = event.changedTouches[0];
-    const startPoint = touchStart;
-    const movementX = Math.abs(touch.clientX - startPoint.x);
-    const movementY = Math.abs(touch.clientY - startPoint.y);
-    const swipeUpDistance = startPoint.y - touch.clientY;
+    const touch = Array.from(event.changedTouches).find(function (item) {
+      return item.identifier === touchStart.id;
+    });
+    if (!touch) return;
+
+    const gesture = touchStart;
+    const finalX = touch.clientX - gesture.x;
+    const finalY = touch.clientY - gesture.y;
+    const maxUp = Math.max(gesture.maxUp, -finalY);
+    const moved = gesture.moved || finalX !== 0 || finalY !== 0;
     touchStart = null;
 
-    // Gesture one: swipe up at least 30 px. It never refreshes the game.
+    // First gesture: an upward movement of at least 30 px only arms the next touch.
     if (!waitingForZeroSwipe) {
-      if (swipeUpDistance >= SWIPE_UP_THRESHOLD_PX) {
+      if (maxUp >= SWIPE_UP_THRESHOLD_PX) {
         waitingForZeroSwipe = true;
       }
       return;
     }
 
-    // Gesture two: only a separate exact 0 px touch can refresh the game.
-    if (movementX !== 0 || movementY !== 0) return;
+    // Second gesture: require a separate touch with absolutely no movement.
+    if (moved) {
+      // A non-zero second gesture cancels the sequence; start over with 30 px up.
+      waitingForZeroSwipe = false;
+      return;
+    }
 
-    // Disarm immediately; the next game load starts a fresh gesture cycle.
+    // Disarm before reloading; the reloaded game frame starts a new cycle.
     waitingForZeroSwipe = false;
     refreshing = true;
 
@@ -71,8 +99,12 @@
       config: disabledConfig
     }, "*");
 
-    // Reload this iframe like a browser refresh: the game starts a new session.
-    // The top-level page and browser tab are left untouched.
+    // Browser-style reload of this iframe only; never reload the parent tab.
     window.location.reload();
+  }, { capture: true, passive: true });
+
+  window.addEventListener("touchcancel", function () {
+    touchStart = null;
+    waitingForZeroSwipe = false;
   }, { capture: true, passive: true });
 })();
