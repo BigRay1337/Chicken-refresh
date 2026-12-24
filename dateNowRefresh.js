@@ -235,7 +235,7 @@
     refreshStartedAt = nativeDateNow();
     lastActivityAt = refreshStartedAt;
     nativeSetTimeout(checkRefreshCompletion, 0);
-  }, { capture: false, passive: true });
+  }, { capture: true, passive: true });
 
   window.addEventListener("touchcancel", function () {
     touchStartX = null;
