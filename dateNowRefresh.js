@@ -1,13 +1,11 @@
-// Refresh only the game iframe after a 30 px upward swipe followed by a stationary 0 px tap.
+// Refresh the game iframe on a stationary 0 px tap.
 (function () {
   "use strict";
 
   if (window === window.top) return;
 
-  const SWIPE_UP_THRESHOLD_PX = 30;
   let touchStart = null;
   let latestConfig = null;
-  let waitingForZeroTap = false;
   let refreshing = false;
 
   window.addEventListener("message", function (event) {
@@ -28,7 +26,6 @@
         id: touch.identifier,
         x: touch.clientX,
         y: touch.clientY,
-        maxUp: 0,
         moved: false
       };
     } else {
@@ -44,10 +41,9 @@
     });
     if (!touch) return;
 
-    const dx = touch.clientX - touchStart.x;
-    const dy = touchStart.y - touch.clientY;
-    if (dx !== 0 || dy !== 0) touchStart.moved = true;
-    touchStart.maxUp = Math.max(touchStart.maxUp, dy);
+    if (touch.clientX !== touchStart.x || touch.clientY !== touchStart.y) {
+      touchStart.moved = true;
+    }
   }, { capture: true, passive: true });
 
   window.addEventListener("touchend", function (event) {
@@ -62,24 +58,14 @@
     if (!touch) return;
 
     const gesture = touchStart;
-    const finalX = touch.clientX - gesture.x;
-    const finalY = touch.clientY - gesture.y;
-    const moved = gesture.moved || finalX !== 0 || finalY !== 0;
-    const maxUp = Math.max(gesture.maxUp, -finalY);
+    const moved = gesture.moved ||
+      touch.clientX !== gesture.x ||
+      touch.clientY !== gesture.y;
     touchStart = null;
 
-    // First action: an upward swipe of at least 30 px arms the stationary tap.
-    if (!waitingForZeroTap) {
-      if (maxUp >= SWIPE_UP_THRESHOLD_PX) {
-        waitingForZeroTap = true;
-      }
-      return;
-    }
-
-    // Second action: only a 0 px tap refreshes. Movement does not disarm the sequence.
+    // Only a stationary 0 px touch triggers the game refresh.
     if (moved) return;
 
-    waitingForZeroTap = false;
     refreshing = true;
 
     const disabledConfig = Object.assign({}, latestConfig || {}, {
@@ -89,7 +75,6 @@
       cbDateNowChecked: true
     });
 
-    // Apply false then true synchronously before refreshing this game iframe.
     window.dispatchEvent(new MessageEvent("message", {
       data: { command: "setSpeedConfig", config: disabledConfig }
     }));
@@ -98,7 +83,7 @@
     }));
     latestConfig = enabledConfig;
 
-    // Refresh only this game iframe; leave the parent page untouched.
+    // Reload this game iframe only, not the parent browser page.
     window.location.reload();
   }, { capture: true, passive: true });
 })();
