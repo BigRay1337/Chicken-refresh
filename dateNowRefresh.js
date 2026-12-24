@@ -192,7 +192,7 @@
     touchStartY = null;
 
     // Only a touch with exactly zero vertical movement triggers the refresh.
-    if (touchMovement !== 0 || refreshCheckActive) {
+    if (touchMovement !== 0) {
       return;
     }
 
