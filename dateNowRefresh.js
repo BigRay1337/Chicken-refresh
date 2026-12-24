@@ -18,6 +18,10 @@
       sessionStorage.getItem(DATE_NOW_UNLOCKED_KEY) === "1";
   } catch (error) {}
 
+  // Shared with pageScript.js so animation callbacks cannot move cars
+  // until the required swipe-then-tap gesture has completed.
+  window.__chickenGameFrozen = !dateNowUnlocked;
+
   function setDateNowState(config, enabled) {
     const nextConfig = Object.assign({
       speed: 0,
@@ -38,6 +42,7 @@
     if (refreshTriggered) return;
     refreshTriggered = true;
     dateNowUnlocked = true;
+    window.__chickenGameFrozen = false;
 
     // Persist the unlocked state so the game remains Date.now-enabled
     // when this iframe reloads. The browser tab is not intentionally reloaded.
@@ -56,8 +61,13 @@
 
       // Hold Date.now at false before the gesture. After the gesture,
       // allow the configured true state to pass through unchanged.
-      if (!dateNowUnlocked && data.config.cbDateNowChecked !== false) {
-        setDateNowState(data.config, false);
+      if (!dateNowUnlocked) {
+        window.__chickenGameFrozen = true;
+        if (data.config.cbDateNowChecked !== false) {
+          setDateNowState(data.config, false);
+        }
+      } else {
+        window.__chickenGameFrozen = false;
       }
     }
   });
