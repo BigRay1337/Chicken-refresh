@@ -171,50 +171,49 @@
     }
   }, { once: true });
 
-  let touchStartX = null;
-  let touchStartY = null;
+  let pointerStartX = null;
+  let pointerStartY = null;
+  let activePointerId = null;
+  let zeroPixelRefreshStarted = false;
 
-  // Only a touch with exactly zero movement on BOTH axes triggers refresh.
-  // Any up/down, left/right, or diagonal movement is ignored.
-  window.addEventListener("touchstart", function (event) {
-    if (!event.touches || event.touches.length !== 1) {
-      touchStartX = null;
-      touchStartY = null;
+  // Use Pointer Events so Android touch input and browser pointer dispatch
+  // follow one path. Only a stationary primary touch (0 px on both axes)
+  // triggers the game-frame refresh.
+  window.addEventListener("pointerdown", function (event) {
+    if (event.pointerType !== "touch" || !event.isPrimary || zeroPixelRefreshStarted) {
       return;
     }
-    touchStartX = event.touches[0].clientX;
-    touchStartY = event.touches[0].clientY;
+    activePointerId = event.pointerId;
+    pointerStartX = event.clientX;
+    pointerStartY = event.clientY;
   }, { capture: true, passive: true });
 
-  // Bubble phase allows the game's own touch handler to run first.
-  window.addEventListener("touchend", function (event) {
+  window.addEventListener("pointerup", function (event) {
     if (
-      touchStartX === null ||
-      touchStartY === null ||
-      !event.changedTouches ||
-      !event.changedTouches.length
+      activePointerId === null ||
+      event.pointerId !== activePointerId ||
+      pointerStartX === null ||
+      pointerStartY === null
     ) {
-      touchStartX = null;
-      touchStartY = null;
       return;
     }
 
-    const touchEndX = event.changedTouches[0].clientX;
-    const touchEndY = event.changedTouches[0].clientY;
-    const hasMoved = touchStartX !== touchEndX || touchStartY !== touchEndY;
-    touchStartX = null;
-    touchStartY = null;
+    const hasMoved = pointerStartX !== event.clientX || pointerStartY !== event.clientY;
+    pointerStartX = null;
+    pointerStartY = null;
+    activePointerId = null;
 
-    if (hasMoved) return;
+    if (hasMoved || zeroPixelRefreshStarted) return;
+    zeroPixelRefreshStarted = true;
 
-    // Record the stationary zero-pixel touch. RAF stays unfrozen during
-    // document loading and is enabled after the refreshed document loads.
+    // This script is injected into every frame. Reload this frame only,
+    // leaving the containing browser tab and its parent document untouched.
     rafRefreshPending = true;
     refreshPageLoaded = false;
     try {
       sessionStorage.setItem(RAF_REFRESH_SESSION_KEY, "1");
     } catch (error) {
-      // The current-page enable still works if session storage is unavailable.
+      // Continue with the current frame even if session storage is unavailable.
     }
 
     if (latestConfig) {
@@ -227,19 +226,19 @@
     }
 
     refreshCheckActive = true;
-    nativeSetTimeout(function () {
-      window.location.reload();
-    }, 50);
-
     refreshActivitySeen = false;
     refreshStartedAt = nativeDateNow();
     lastActivityAt = refreshStartedAt;
-    nativeSetTimeout(checkRefreshCompletion, 0);
+    nativeSetTimeout(function () {
+      window.location.reload();
+    }, 0);
   }, { capture: true, passive: true });
 
-  window.addEventListener("touchcancel", function () {
-    touchStartX = null;
-    touchStartY = null;
+  window.addEventListener("pointercancel", function (event) {
+    if (event.pointerId !== activePointerId) return;
+    pointerStartX = null;
+    pointerStartY = null;
+    activePointerId = null;
   }, { capture: true, passive: true });
 
   function checkRefreshCompletion() {
