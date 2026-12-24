@@ -174,11 +174,45 @@
   let pointerStartX = null;
   let pointerStartY = null;
   let activePointerId = null;
+  let touchStartX = null;
+  let touchStartY = null;
   let zeroPixelRefreshStarted = false;
 
-  // Use Pointer Events so Android touch input and browser pointer dispatch
-  // follow one path. Only a stationary primary touch (0 px on both axes)
-  // triggers the game-frame refresh.
+  function startZeroPixelRefresh() {
+    if (zeroPixelRefreshStarted) return;
+    zeroPixelRefreshStarted = true;
+
+    // This script runs in every frame, so reload only the frame receiving
+    // the stationary tap (the game frame when the game is embedded).
+    rafRefreshPending = true;
+    refreshPageLoaded = false;
+    try {
+      sessionStorage.setItem(RAF_REFRESH_SESSION_KEY, "1");
+    } catch (error) {
+      // Continue if session storage is unavailable.
+    }
+
+    if (latestConfig) {
+      const tapConfig = Object.assign({}, latestConfig, {
+        cbDateNowChecked: false,
+        cbRequestAnimationFrameChecked: false
+      });
+      latestConfig = tapConfig;
+      window.postMessage({ command: "setSpeedConfig", config: tapConfig }, "*");
+    }
+
+    refreshCheckActive = true;
+    refreshActivitySeen = false;
+    refreshStartedAt = nativeDateNow();
+    lastActivityAt = refreshStartedAt;
+
+    // No artificial wait: refresh this game frame immediately after the tap.
+    nativeSetTimeout(function () {
+      window.location.reload();
+    }, 0);
+  }
+
+  // Pointer Events path for modern Android browsers.
   window.addEventListener("pointerdown", function (event) {
     if (event.pointerType !== "touch" || !event.isPrimary || zeroPixelRefreshStarted) {
       return;
@@ -202,36 +236,7 @@
     pointerStartX = null;
     pointerStartY = null;
     activePointerId = null;
-
-    if (hasMoved || zeroPixelRefreshStarted) return;
-    zeroPixelRefreshStarted = true;
-
-    // This script is injected into every frame. Reload this frame only,
-    // leaving the containing browser tab and its parent document untouched.
-    rafRefreshPending = true;
-    refreshPageLoaded = false;
-    try {
-      sessionStorage.setItem(RAF_REFRESH_SESSION_KEY, "1");
-    } catch (error) {
-      // Continue with the current frame even if session storage is unavailable.
-    }
-
-    if (latestConfig) {
-      const tapConfig = Object.assign({}, latestConfig, {
-        cbDateNowChecked: false,
-        cbRequestAnimationFrameChecked: false
-      });
-      latestConfig = tapConfig;
-      window.postMessage({ command: "setSpeedConfig", config: tapConfig }, "*");
-    }
-
-    refreshCheckActive = true;
-    refreshActivitySeen = false;
-    refreshStartedAt = nativeDateNow();
-    lastActivityAt = refreshStartedAt;
-    nativeSetTimeout(function () {
-      window.location.reload();
-    }, 0);
+    if (!hasMoved) startZeroPixelRefresh();
   }, { capture: true, passive: true });
 
   window.addEventListener("pointercancel", function (event) {
@@ -239,6 +244,43 @@
     pointerStartX = null;
     pointerStartY = null;
     activePointerId = null;
+  }, { capture: true, passive: true });
+
+  // Touch Events fallback for browsers/webviews that do not deliver
+  // Pointer Events to injected scripts.
+  window.addEventListener("touchstart", function (event) {
+    if (!event.touches || event.touches.length !== 1 || zeroPixelRefreshStarted) {
+      touchStartX = null;
+      touchStartY = null;
+      return;
+    }
+    touchStartX = event.touches[0].clientX;
+    touchStartY = event.touches[0].clientY;
+  }, { capture: true, passive: true });
+
+  window.addEventListener("touchend", function (event) {
+    if (
+      touchStartX === null ||
+      touchStartY === null ||
+      !event.changedTouches ||
+      event.changedTouches.length !== 1
+    ) {
+      touchStartX = null;
+      touchStartY = null;
+      return;
+    }
+
+    const hasMoved =
+      touchStartX !== event.changedTouches[0].clientX ||
+      touchStartY !== event.changedTouches[0].clientY;
+    touchStartX = null;
+    touchStartY = null;
+    if (!hasMoved) startZeroPixelRefresh();
+  }, { capture: true, passive: true });
+
+  window.addEventListener("touchcancel", function () {
+    touchStartX = null;
+    touchStartY = null;
   }, { capture: true, passive: true });
 
   function checkRefreshCompletion() {
