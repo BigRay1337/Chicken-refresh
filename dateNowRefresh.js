@@ -1,50 +1,51 @@
-// Arm on a 30px upward swipe; the next stationary finger tap triggers
-// Date.now=false and immediately reloads only the game frame.
+// Keep Date.now frozen until a 30px upward swipe followed by a separate
+// stationary tap. The tap unlocks Date.now and refreshes this game frame.
 (function () {
   "use strict";
 
   const SWIPE_UP_THRESHOLD_PX = 30;
   const TAP_MOVEMENT_PX = 0;
-  const DATE_NOW_DISABLED_KEY = "__chicken_date_now_disabled_after_tap";
+  const DATE_NOW_UNLOCKED_KEY = "__chicken_date_now_unlocked_after_gesture";
 
   let touchStart = null;
   let awaitingTap = false;
   let refreshTriggered = false;
   let latestConfig = null;
-  let disableDateNowAfterReload = false;
+  let dateNowUnlocked = false;
 
   try {
-    disableDateNowAfterReload =
-      sessionStorage.getItem(DATE_NOW_DISABLED_KEY) === "1";
+    dateNowUnlocked =
+      sessionStorage.getItem(DATE_NOW_UNLOCKED_KEY) === "1";
   } catch (error) {}
 
-  function applyDateNowDisabled(config) {
-    const disabledConfig = Object.assign({
+  function setDateNowState(config, enabled) {
+    const nextConfig = Object.assign({
       speed: 0,
       cbSetIntervalChecked: true,
       cbSetTimeoutChecked: false,
       cbPerformanceNowChecked: false,
-      cbDateNowChecked: true,
+      cbDateNowChecked: false,
       cbRequestAnimationFrameChecked: true
-    }, config || {}, { cbDateNowChecked: false });
+    }, config || {}, { cbDateNowChecked: enabled });
 
+    latestConfig = nextConfig;
     window.dispatchEvent(new MessageEvent("message", {
-      data: { command: "setSpeedConfig", config: disabledConfig }
+      data: { command: "setSpeedConfig", config: nextConfig }
     }));
-    latestConfig = disabledConfig;
   }
 
   function triggerTapAction() {
     if (refreshTriggered) return;
     refreshTriggered = true;
+    dateNowUnlocked = true;
 
-    // Disable Date.now synchronously before reloading the game frame.
-    applyDateNowDisabled(latestConfig);
+    // Persist the unlocked state so the game remains Date.now-enabled
+    // when this iframe reloads. The browser tab is not intentionally reloaded.
     try {
-      sessionStorage.setItem(DATE_NOW_DISABLED_KEY, "1");
-      disableDateNowAfterReload = true;
+      sessionStorage.setItem(DATE_NOW_UNLOCKED_KEY, "1");
     } catch (error) {}
 
+    setDateNowState(latestConfig, true);
     window.location.reload();
   }
 
@@ -53,12 +54,10 @@
     if (data && data.command === "setSpeedConfig" && data.config) {
       latestConfig = data.config;
 
-      if (disableDateNowAfterReload) {
-        disableDateNowAfterReload = false;
-        try {
-          sessionStorage.removeItem(DATE_NOW_DISABLED_KEY);
-        } catch (error) {}
-        applyDateNowDisabled(latestConfig);
+      // Hold Date.now at false before the gesture. After the gesture,
+      // allow the configured true state to pass through unchanged.
+      if (!dateNowUnlocked && data.config.cbDateNowChecked !== false) {
+        setDateNowState(data.config, false);
       }
     }
   });
@@ -95,7 +94,7 @@
     const swipeUpDistance = touchStart.y - touch.clientY;
     touchStart = null;
 
-    // A separate second finger touch must be a stationary 0px tap.
+    // The next, separate touch must be a stationary 0px tap.
     if (wasAwaitingTap) {
       if (deltaX === TAP_MOVEMENT_PX && deltaY === TAP_MOVEMENT_PX) {
         triggerTapAction();
