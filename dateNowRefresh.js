@@ -1,17 +1,15 @@
-// Only run inside an iframe so the game frame can be refreshed without
-// reloading the surrounding browser page. A 30 px upward swipe arms the
-// next exact 0 px gesture; that second gesture disables Date.now and reloads
-// only this iframe. Reloading resets the gesture sequence for the next cycle.
+// Only run inside an iframe so each qualifying sequence reloads the game
+// frame itself, not the surrounding browser page or tab.
 (function () {
   "use strict";
 
-  // Do not attach this refresh gesture to the top-level browser page.
   if (window === window.top) return;
 
   const SWIPE_UP_THRESHOLD_PX = 30;
   let touchStart = null;
   let latestConfig = null;
   let waitingForZeroSwipe = false;
+  let refreshing = false;
 
   window.addEventListener("message", function (event) {
     const data = event && event.data;
@@ -20,10 +18,11 @@
     }
   });
 
-  // Ask the isolated content script for the current settings at startup.
   window.postMessage({ command: "getSpeedConfig" }, "*");
 
   window.addEventListener("touchstart", function (event) {
+    if (refreshing) return;
+
     if (event.touches && event.touches.length === 1) {
       touchStart = {
         x: event.touches[0].clientX,
@@ -34,22 +33,21 @@
     }
   }, { capture: true, passive: true });
 
+  // Capture touchend early so game handlers cannot swallow the gesture.
   window.addEventListener("touchend", function (event) {
-    if (!touchStart || !event.changedTouches || !event.changedTouches.length) {
+    if (refreshing || !touchStart || !event.changedTouches || !event.changedTouches.length) {
       touchStart = null;
       return;
     }
 
     const touch = event.changedTouches[0];
     const startPoint = touchStart;
-    const endX = touch.clientX;
-    const endY = touch.clientY;
-    const swipeUpDistance = startPoint.y - endY;
-    const movementX = Math.abs(endX - startPoint.x);
-    const movementY = Math.abs(endY - startPoint.y);
+    const movementX = Math.abs(touch.clientX - startPoint.x);
+    const movementY = Math.abs(touch.clientY - startPoint.y);
+    const swipeUpDistance = startPoint.y - touch.clientY;
     touchStart = null;
 
-    // First gesture: a 30 px upward swipe only arms the next gesture.
+    // Gesture one: swipe up at least 30 px. It never refreshes the game.
     if (!waitingForZeroSwipe) {
       if (swipeUpDistance >= SWIPE_UP_THRESHOLD_PX) {
         waitingForZeroSwipe = true;
@@ -57,13 +55,13 @@
       return;
     }
 
-    // Second gesture: only an exact 0 px movement triggers the frame refresh.
+    // Gesture two: only a separate exact 0 px touch can refresh the game.
     if (movementX !== 0 || movementY !== 0) return;
 
-    // Reset before refreshing; the reloaded iframe starts disarmed.
+    // Disarm immediately; the next game load starts a fresh gesture cycle.
     waitingForZeroSwipe = false;
+    refreshing = true;
 
-    // Date.now remains unchanged until the qualifying 0 px gesture.
     const disabledConfig = Object.assign({}, latestConfig || {}, {
       cbDateNowChecked: false
     });
@@ -73,7 +71,8 @@
       config: disabledConfig
     }, "*");
 
-    // Browser-style refresh of this iframe only, not the parent page/tab.
+    // Reload this iframe like a browser refresh: the game starts a new session.
+    // The top-level page and browser tab are left untouched.
     window.location.reload();
-  }, { capture: false, passive: true });
+  }, { capture: true, passive: true });
 })();
