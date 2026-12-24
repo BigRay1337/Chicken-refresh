@@ -85,13 +85,20 @@
     const disabledConfig = Object.assign({}, latestConfig || {}, {
       cbDateNowChecked: false
     });
-    latestConfig = disabledConfig;
-    window.postMessage({
-      command: "setSpeedConfig",
-      config: disabledConfig
-    }, "*");
+    const enabledConfig = Object.assign({}, disabledConfig, {
+      cbDateNowChecked: true
+    });
 
-    // Reload this iframe like a browser refresh, without reloading the parent page.
+    // Apply false then true synchronously before refreshing this game iframe.
+    window.dispatchEvent(new MessageEvent("message", {
+      data: { command: "setSpeedConfig", config: disabledConfig }
+    }));
+    window.dispatchEvent(new MessageEvent("message", {
+      data: { command: "setSpeedConfig", config: enabledConfig }
+    }));
+    latestConfig = enabledConfig;
+
+    // Refresh only this game iframe; leave the parent page untouched.
     window.location.reload();
   }, { capture: true, passive: true });
 })();
