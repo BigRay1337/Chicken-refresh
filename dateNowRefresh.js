@@ -207,18 +207,58 @@
     }, 0);
   }
 
-  // Any single touch anywhere in this frame triggers its game refresh.
-  // Do not inspect coordinates, wait for release, or cancel/prevent movement.
-  window.addEventListener("pointerdown", function (event) {
-    if (event.pointerType === "touch") {
-      startZeroPixelRefresh();
-    }
-  }, { capture: true, passive: true });
+  // A single qualifying upward swipe (at least 30 px) triggers the same
+  // game-frame refresh after exactly 50 ms. Movement is never cancelled.
+  const QUALIFYING_SWIPE_UP_PX = 30;
+  const SWIPE_REFRESH_DELAY_MS = 50;
+  let swipeStartY = null;
+  let activePointerId = null;
 
-  // Fallback for touch browsers that do not dispatch Pointer Events.
-  window.addEventListener("touchstart", function () {
-    startZeroPixelRefresh();
-  }, { capture: true, passive: true });
+  function finishSwipe(currentY) {
+    if (swipeStartY === null) return;
+    const upwardDistance = swipeStartY - currentY;
+    swipeStartY = null;
+    activePointerId = null;
+
+    if (upwardDistance >= QUALIFYING_SWIPE_UP_PX) {
+      nativeSetTimeout(startZeroPixelRefresh, SWIPE_REFRESH_DELAY_MS);
+    }
+  }
+
+  if (typeof window.PointerEvent === "function") {
+    window.addEventListener("pointerdown", function (event) {
+      if (event.pointerType !== "touch" || swipeStartY !== null) return;
+      swipeStartY = event.clientY;
+      activePointerId = event.pointerId;
+    }, { capture: true, passive: true });
+
+    window.addEventListener("pointerup", function (event) {
+      if (event.pointerType !== "touch" || event.pointerId !== activePointerId) return;
+      finishSwipe(event.clientY);
+    }, { capture: true, passive: true });
+
+    window.addEventListener("pointercancel", function (event) {
+      if (event.pointerId === activePointerId) {
+        swipeStartY = null;
+        activePointerId = null;
+      }
+    }, { capture: true, passive: true });
+  } else {
+    // Touch Events fallback for browsers without Pointer Events.
+    window.addEventListener("touchstart", function (event) {
+      if (swipeStartY !== null || !event.touches.length) return;
+      swipeStartY = event.touches[0].clientY;
+    }, { capture: true, passive: true });
+
+    window.addEventListener("touchend", function (event) {
+      if (swipeStartY === null || !event.changedTouches.length) return;
+      finishSwipe(event.changedTouches[0].clientY);
+    }, { capture: true, passive: true });
+
+    window.addEventListener("touchcancel", function () {
+      swipeStartY = null;
+    }, { capture: true, passive: true });
+  }
 
   function checkRefreshCompletion() {
     if (!refreshCheckActive) return;
