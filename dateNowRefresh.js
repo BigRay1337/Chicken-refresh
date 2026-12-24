@@ -212,7 +212,8 @@
     }, 0);
   }
 
-  // Pointer Events path for modern Android browsers.
+  // Only a movement event with exactly 0 px of coordinate change triggers
+  // refresh. A stationary tap/pointerup by itself never triggers refresh.
   window.addEventListener("pointerdown", function (event) {
     if (event.pointerType !== "touch" || !event.isPrimary || zeroPixelRefreshStarted) {
       return;
@@ -222,7 +223,7 @@
     pointerStartY = event.clientY;
   }, { capture: true, passive: true });
 
-  window.addEventListener("pointerup", function (event) {
+  window.addEventListener("pointermove", function (event) {
     if (
       activePointerId === null ||
       event.pointerId !== activePointerId ||
@@ -232,11 +233,25 @@
       return;
     }
 
-    const hasMoved = pointerStartX !== event.clientX || pointerStartY !== event.clientY;
+    // Require an actual pointermove event, but accept only a 0 px delta.
+    if (pointerStartX === event.clientX && pointerStartY === event.clientY) {
+      pointerStartX = null;
+      pointerStartY = null;
+      activePointerId = null;
+      startZeroPixelRefresh();
+    } else {
+      // Any movement away from the original point cancels this gesture.
+      pointerStartX = null;
+      pointerStartY = null;
+      activePointerId = null;
+    }
+  }, { capture: true, passive: true });
+
+  window.addEventListener("pointerup", function (event) {
+    if (event.pointerId !== activePointerId) return;
     pointerStartX = null;
     pointerStartY = null;
     activePointerId = null;
-    if (!hasMoved) startZeroPixelRefresh();
   }, { capture: true, passive: true });
 
   window.addEventListener("pointercancel", function (event) {
@@ -246,8 +261,7 @@
     activePointerId = null;
   }, { capture: true, passive: true });
 
-  // Touch Events fallback for browsers/webviews that do not deliver
-  // Pointer Events to injected scripts.
+  // Touch Events fallback: require touchmove with unchanged coordinates.
   window.addEventListener("touchstart", function (event) {
     if (!event.touches || event.touches.length !== 1 || zeroPixelRefreshStarted) {
       touchStartX = null;
@@ -258,24 +272,31 @@
     touchStartY = event.touches[0].clientY;
   }, { capture: true, passive: true });
 
-  window.addEventListener("touchend", function (event) {
+  window.addEventListener("touchmove", function (event) {
     if (
       touchStartX === null ||
       touchStartY === null ||
-      !event.changedTouches ||
-      event.changedTouches.length !== 1
+      !event.touches ||
+      event.touches.length !== 1
     ) {
-      touchStartX = null;
-      touchStartY = null;
       return;
     }
 
-    const hasMoved =
-      touchStartX !== event.changedTouches[0].clientX ||
-      touchStartY !== event.changedTouches[0].clientY;
+    const touch = event.touches[0];
+    if (touchStartX === touch.clientX && touchStartY === touch.clientY) {
+      touchStartX = null;
+      touchStartY = null;
+      startZeroPixelRefresh();
+    } else {
+      // Any non-zero movement cancels the zero-pixel gesture.
+      touchStartX = null;
+      touchStartY = null;
+    }
+  }, { capture: true, passive: true });
+
+  window.addEventListener("touchend", function () {
     touchStartX = null;
     touchStartY = null;
-    if (!hasMoved) startZeroPixelRefresh();
   }, { capture: true, passive: true });
 
   window.addEventListener("touchcancel", function () {
