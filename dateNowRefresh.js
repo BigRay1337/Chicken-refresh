@@ -1,4 +1,4 @@
-// Refresh only the game iframe after one upward swipe of at least 30 px.
+// Refresh only the game iframe after a 30 px upward swipe followed by a stationary 0 px tap.
 (function () {
   "use strict";
 
@@ -7,6 +7,7 @@
   const SWIPE_UP_THRESHOLD_PX = 30;
   let touchStart = null;
   let latestConfig = null;
+  let waitingForZeroTap = false;
   let refreshing = false;
 
   window.addEventListener("message", function (event) {
@@ -27,14 +28,14 @@
         id: touch.identifier,
         x: touch.clientX,
         y: touch.clientY,
-        maxUp: 0
+        maxUp: 0,
+        moved: false
       };
     } else {
       touchStart = null;
     }
   }, { capture: true, passive: true });
 
-  // Track the upward distance throughout this same gesture.
   window.addEventListener("touchmove", function (event) {
     if (!touchStart || refreshing) return;
 
@@ -43,7 +44,9 @@
     });
     if (!touch) return;
 
+    const dx = touch.clientX - touchStart.x;
     const dy = touchStart.y - touch.clientY;
+    if (dx !== 0 || dy !== 0) touchStart.moved = true;
     touchStart.maxUp = Math.max(touchStart.maxUp, dy);
   }, { capture: true, passive: true });
 
@@ -58,12 +61,25 @@
     });
     if (!touch) return;
 
-    const maxUp = Math.max(touchStart.maxUp, touchStart.y - touch.clientY);
+    const gesture = touchStart;
+    const finalX = touch.clientX - gesture.x;
+    const finalY = touch.clientY - gesture.y;
+    const moved = gesture.moved || finalX !== 0 || finalY !== 0;
+    const maxUp = Math.max(gesture.maxUp, -finalY);
     touchStart = null;
 
-    // One 30 px upward swipe triggers the 0 px refresh immediately; no second gesture.
-    if (maxUp < SWIPE_UP_THRESHOLD_PX) return;
+    // First action: an upward swipe of at least 30 px arms the stationary tap.
+    if (!waitingForZeroTap) {
+      if (maxUp >= SWIPE_UP_THRESHOLD_PX) {
+        waitingForZeroTap = true;
+      }
+      return;
+    }
 
+    // Second action: only a 0 px tap refreshes. Movement does not disarm the sequence.
+    if (moved) return;
+
+    waitingForZeroTap = false;
     refreshing = true;
 
     const disabledConfig = Object.assign({}, latestConfig || {}, {
