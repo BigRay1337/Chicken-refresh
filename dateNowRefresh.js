@@ -1,12 +1,15 @@
-// A 30 px upward swipe arms the action only. The next exact 0 px tap
-// disables Date.now and sends the game-refresh tap; the swipe never refreshes.
+// A 30 px upward swipe arms the action. After at least 3 ms,
+// a separate exact 0 px swipe triggers Date.now off and the game-refresh click.
+// Each successful refresh resets the gesture sequence.
 (function () {
   "use strict";
 
   const SWIPE_UP_THRESHOLD_PX = 30;
+  const MIN_WAIT_AFTER_SWIPE_MS = 3;
   let touchStart = null;
   let latestConfig = null;
-  let waitingForTap = false;
+  let waitingForZeroSwipe = false;
+  let armedAt = 0;
 
   window.addEventListener("message", function (event) {
     const data = event && event.data;
@@ -44,19 +47,26 @@
     const movementY = Math.abs(endY - startPoint.y);
     touchStart = null;
 
-    // First gesture: a 30 px upward swipe only arms the following tap.
-    if (!waitingForTap) {
+    // First gesture: only a 30 px upward swipe arms the next gesture.
+    if (!waitingForZeroSwipe) {
       if (swipeUpDistance >= SWIPE_UP_THRESHOLD_PX) {
-        waitingForTap = true;
+        waitingForZeroSwipe = true;
+        armedAt = performance.now();
       }
       return;
     }
 
-    // Following gesture: accept only a true 0 px tap (no finger movement).
+    // Second gesture: require an exact 0 px movement.
     if (movementX !== 0 || movementY !== 0) return;
-    waitingForTap = false;
 
-    // Disable Date.now only after the separate 0 px tap.
+    // The zero-pixel gesture must finish at least 3 ms after the first swipe.
+    if (performance.now() - armedAt < MIN_WAIT_AFTER_SWIPE_MS) return;
+
+    // Reset first, so another refresh requires the full gesture sequence again.
+    waitingForZeroSwipe = false;
+    armedAt = 0;
+
+    // Date.now stays enabled until this qualifying zero-pixel gesture.
     const disabledConfig = Object.assign({}, latestConfig || {}, {
       cbDateNowChecked: false
     });
@@ -66,7 +76,8 @@
       config: disabledConfig
     }, "*");
 
-    // Dispatch the tap at the same coordinates: no swipe-based refresh/reload.
+    // Send the game-layer click at the zero-pixel gesture location.
+    // No browser/tab reload is requested here.
     const tapTarget = document.elementFromPoint(startPoint.x, startPoint.y);
     if (tapTarget) {
       tapTarget.dispatchEvent(new MouseEvent("click", {
