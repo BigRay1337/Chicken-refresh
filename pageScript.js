@@ -178,6 +178,13 @@ function pageScript() {
     window.requestAnimationFrame = (callback) => {
       if (disableRequestAnimationFrame) return 1;
       return originalRequestAnimationFrame((timestamp) => {
+        // Keep the game loop alive but do not run game updates while frozen.
+        // Re-queue the callback so the game resumes after the unlock gesture.
+        if (window.__chickenGameFrozen) {
+          window.requestAnimationFrame(callback);
+          return;
+        }
+
         const index = callbackFunctions.indexOf(callback);
         let tickFrame = null;
         if (index == -1) {
