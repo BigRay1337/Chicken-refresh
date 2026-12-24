@@ -1,12 +1,11 @@
-// A 30 px upward swipe is the gesture trigger. After the swipe, perform a
-// zero-offset tap at the original touch point, disable Date.now, and refresh the game frame.
+// A 30 px upward swipe is only the trigger. After it ends, disable Date.now
+// and send a zero-offset tap to the game; never reload the frame or browser.
 (function () {
   "use strict";
 
   const SWIPE_UP_THRESHOLD_PX = 30;
   let touchStart = null;
   let latestConfig = null;
-  let refreshTriggered = false;
 
   window.addEventListener("message", function (event) {
     const data = event && event.data;
@@ -40,10 +39,9 @@
     const swipeUpDistance = startPoint.y - touch.clientY;
     touchStart = null;
 
-    if (swipeUpDistance < SWIPE_UP_THRESHOLD_PX || refreshTriggered) return;
-    refreshTriggered = true;
+    if (swipeUpDistance < SWIPE_UP_THRESHOLD_PX) return;
 
-    // Disable Date.now, then tap at the original touch point (0 px offset).
+    // Disable Date.now, then send the 0 px-offset tap. This runs on every qualifying swipe.
     const disabledConfig = Object.assign({}, latestConfig || {}, {
       cbDateNowChecked: false
     });
@@ -66,8 +64,5 @@
       }));
     }
 
-    // No timeout: reload this frame immediately. With all_frames enabled,
-    // the script runs in the game iframe as well as the top-level document.
-    window.location.reload();
   }, { capture: false, passive: true });
 })();
