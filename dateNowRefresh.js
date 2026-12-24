@@ -1,8 +1,7 @@
-// Detect the game's upward-swipe refresh gesture. Keep Date.now enabled while
+// Detect a zero-pixel touch (no vertical movement) as the game's refresh trigger. Keep Date.now enabled while
 // the refresh produces network/DOM activity, then disable it after requests
 // finish and the page has been quiet. This does not reload the browser tab.
 (function () {
-  const SWIPE_UP_THRESHOLD_PX = -0;
   const QUIET_WINDOW_MS = 750;
   const MIN_REFRESH_WINDOW_MS = 750;
   const CHECK_INTERVAL_MS = 50;
@@ -164,7 +163,7 @@
     if (rafRefreshPending) {
       setRequestAnimationFrameEnabled(true);
       // Begin checking on the refreshed document, not the document that
-      // received the swipe (which is replaced by location.reload()).
+      // received the touch (which is replaced by location.reload()).
       refreshCheckActive = true;
       refreshActivitySeen = true;
       refreshStartedAt = nativeDateNow();
@@ -188,14 +187,16 @@
       return;
     }
 
-    const swipeUpDistance = touchStartY - event.changedTouches[0].clientY;
+    const touchEndY = event.changedTouches[0].clientY;
+    const touchMovement = Math.abs(touchStartY - touchEndY);
     touchStartY = null;
 
-    if (swipeUpDistance < SWIPE_UP_THRESHOLD_PX || refreshCheckActive) {
+    // Only a touch with exactly zero vertical movement triggers the refresh.
+    if (touchMovement !== 0 || refreshCheckActive) {
       return;
     }
 
-    // Record the 30 px swipe. RAF stays unfrozen during document loading,
+    // Record the zero-pixel touch. RAF stays unfrozen during document loading,
     // is enabled after the refreshed document's load event and stays enabled
     // when refresh activity has settled.
     rafRefreshPending = true;
@@ -215,7 +216,7 @@
       window.postMessage({ command: "setSpeedConfig", config: swipeConfig }, "*");
     }
 
-    // A swipe of at least 30 px refreshes the website after the config is set.
+    // A zero-pixel touch refreshes the game page after the config is set.
     refreshCheckActive = true;
     nativeSetTimeout(function () {
       window.location.reload();
@@ -270,7 +271,7 @@
 
     // Keep waiting while loading or while detectable refresh activity continues.
     // Canvas-only refreshes that produce no network/DOM signals cannot be
-    // reliably distinguished from a swipe that did not refresh the game.
+    // reliably distinguished from a touch that did not refresh the game.
     nativeSetTimeout(checkRefreshCompletion, CHECK_INTERVAL_MS);
   }
 })();
