@@ -1,5 +1,5 @@
-// Keep Date.now frozen until a 30px upward swipe followed by a separate
-// stationary tap. The tap unlocks Date.now and refreshes this game frame.
+// Freeze Date.now and the game animation loop until a 30px upward swipe
+// is followed by a separate stationary 0px tap.
 (function () {
   "use strict";
 
@@ -18,8 +18,8 @@
       sessionStorage.getItem(DATE_NOW_UNLOCKED_KEY) === "1";
   } catch (error) {}
 
-  // Shared with pageScript.js so animation callbacks cannot move cars
-  // until the required swipe-then-tap gesture has completed.
+  // pageScript.js checks this flag before running animation callbacks,
+  // keeping cars and the game loop frozen until the gesture completes.
   window.__chickenGameFrozen = !dateNowUnlocked;
 
   function setDateNowState(config, enabled) {
@@ -28,7 +28,7 @@
       cbSetIntervalChecked: true,
       cbSetTimeoutChecked: false,
       cbPerformanceNowChecked: false,
-      cbDateNowChecked: true,
+      cbDateNowChecked: false,
       cbRequestAnimationFrameChecked: true
     }, config || {}, { cbDateNowChecked: enabled });
 
@@ -44,30 +44,29 @@
     dateNowUnlocked = true;
     window.__chickenGameFrozen = false;
 
-    // Persist the unlocked state so the game remains Date.now-enabled
-    // when this iframe reloads. The browser tab is not intentionally reloaded.
     try {
       sessionStorage.setItem(DATE_NOW_UNLOCKED_KEY, "1");
     } catch (error) {}
 
+    // Change Date.now to true only after the swipe + stationary tap.
     setDateNowState(latestConfig, true);
     window.location.reload();
   }
 
   window.addEventListener("message", function (event) {
     const data = event && event.data;
-    if (data && data.command === "setSpeedConfig" && data.config) {
-      latestConfig = data.config;
+    if (!data || data.command !== "setSpeedConfig" || !data.config) return;
 
-      // Force Date.now true even while the game remains frozen before the gesture.
-      if (!dateNowUnlocked) {
-        window.__chickenGameFrozen = true;
-        if (data.config.cbDateNowChecked !== true) {
-          setDateNowState(data.config, true);
-        }
-      } else {
-        window.__chickenGameFrozen = false;
+    latestConfig = data.config;
+
+    if (!dateNowUnlocked) {
+      // false is the frozen Date.now mode in the existing pageScript logic.
+      window.__chickenGameFrozen = true;
+      if (data.config.cbDateNowChecked !== false) {
+        setDateNowState(data.config, false);
       }
+    } else {
+      window.__chickenGameFrozen = false;
     }
   });
 
@@ -103,7 +102,7 @@
     const swipeUpDistance = touchStart.y - touch.clientY;
     touchStart = null;
 
-    // The next, separate touch must be a stationary 0px tap.
+    // After the first swipe, require a separate touch with exactly 0px movement.
     if (wasAwaitingTap) {
       if (deltaX === TAP_MOVEMENT_PX && deltaY === TAP_MOVEMENT_PX) {
         triggerTapAction();
