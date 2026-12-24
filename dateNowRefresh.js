@@ -210,7 +210,7 @@
   // Swipe up once to arm the next touch. That following tap starts the
   // existing game-frame refresh after a 50 ms delay.
   const QUALIFYING_SWIPE_UP_PX = 30;
-  const TAP_TO_REFRESH_DELAY_MS = 50;
+  const TAP_TO_REFRESH_DELAY_MS = 0;
   let swipeStartY = null;
   let activePointerId = null;
   let touchRefreshArmed = false;
