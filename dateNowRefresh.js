@@ -1,5 +1,4 @@
-// A zero-movement tap refreshes this game iframe only.
-// This script runs in all frames; never reload the top-level browser page.
+// A stationary zero-pixel tap refreshes only the embedded game frame.
 (function () {
   "use strict";
 
@@ -24,8 +23,8 @@
     touchStart = { x: touch.clientX, y: touch.clientY };
   }, { capture: true, passive: true });
 
-  // Bubble phase preserves the game's existing touch handling.
-  // No extra swipe, movement cancellation, or preventDefault is added.
+  // Capture touchend as well so game handlers cannot prevent this tap
+  // from being detected. No movement gesture or cancellation is added.
   window.addEventListener("touchend", function (event) {
     if (!touchStart || !event.changedTouches || event.changedTouches.length !== 1) {
       touchStart = null;
@@ -45,7 +44,6 @@
 
     refreshInProgress = true;
 
-    // Toggle Date Now off, then back on immediately.
     if (latestConfig) {
       const disabledConfig = Object.assign({}, latestConfig, {
         cbDateNowChecked: false
@@ -65,7 +63,13 @@
       }, "*");
     }
 
-    // Reload only the current frame, which is the embedded game frame.
-    window.location.reload();
-  }, { capture: false, passive: true });
+    // Let both queued config messages run before navigating this iframe.
+    window.setTimeout(function () {
+      window.location.reload();
+    }, 0);
+  }, { capture: true, passive: true });
+
+  window.addEventListener("touchcancel", function () {
+    touchStart = null;
+  }, { capture: true, passive: true });
 })();
