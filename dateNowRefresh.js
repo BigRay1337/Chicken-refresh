@@ -1,117 +1,276 @@
-// Freeze Date.now and the game animation loop until a 30px upward swipe
-// is followed by a separate stationary 0px tap.
+// Detect the game's upward-swipe refresh gesture. Keep Date.now enabled while
+// the refresh produces network/DOM activity, then disable it after requests
+// finish and the page has been quiet. This does not reload the browser tab.
 (function () {
-  "use strict";
-
   const SWIPE_UP_THRESHOLD_PX = 30;
-  const TAP_MOVEMENT_PX = 0;
-  const DATE_NOW_UNLOCKED_KEY = "__chicken_date_now_unlocked_after_gesture";
+  const QUIET_WINDOW_MS = 750;
+  const MIN_REFRESH_WINDOW_MS = 750;
+  const CHECK_INTERVAL_MS = 50;
+  const nativeSetTimeout = window.setTimeout.bind(window);
+  const nativeDateNow = Date.now.bind(Date);
+  const nativeFetch = typeof window.fetch === "function"
+    ? window.fetch.bind(window)
+    : null;
+  const NativeXHR = window.XMLHttpRequest;
 
-  let touchStart = null;
-  let awaitingTap = false;
-  let refreshTriggered = false;
   let latestConfig = null;
-  let dateNowUnlocked = false;
+  let rafRefreshPending = false;
+  let refreshPageLoaded = document.readyState === "complete";
+  const RAF_REFRESH_SESSION_KEY = "__chicken_raf_refresh_pending";
 
   try {
-    dateNowUnlocked =
-      sessionStorage.getItem(DATE_NOW_UNLOCKED_KEY) === "1";
-  } catch (error) {}
-
-  // pageScript.js checks this flag before running animation callbacks,
-  // keeping cars and the game loop frozen until the gesture completes.
-  window.__chickenGameFrozen = !dateNowUnlocked;
-
-  function setDateNowState(config, enabled) {
-    const nextConfig = Object.assign({
-      speed: 0,
-      cbSetIntervalChecked: true,
-      cbSetTimeoutChecked: false,
-      cbPerformanceNowChecked: false,
-      cbDateNowChecked: false,
-      cbRequestAnimationFrameChecked: true
-    }, config || {}, { cbDateNowChecked: enabled });
-
-    latestConfig = nextConfig;
-    window.dispatchEvent(new MessageEvent("message", {
-      data: { command: "setSpeedConfig", config: nextConfig }
-    }));
+    rafRefreshPending = sessionStorage.getItem(RAF_REFRESH_SESSION_KEY) === "1";
+    if (rafRefreshPending) sessionStorage.removeItem(RAF_REFRESH_SESSION_KEY);
+  } catch (error) {
+    // Session storage may be unavailable in restricted browsing contexts.
   }
 
-  function triggerTapAction() {
-    if (refreshTriggered) return;
-    refreshTriggered = true;
-    dateNowUnlocked = true;
-    window.__chickenGameFrozen = false;
+  function setRequestAnimationFrameEnabled(enabled) {
+    if (!latestConfig) return;
+    const nextConfig = Object.assign({}, latestConfig, {
+      cbRequestAnimationFrameChecked: enabled
+    });
+    latestConfig = nextConfig;
+    window.postMessage({ command: "setSpeedConfig", config: nextConfig }, "*");
+  }
 
-    try {
-      sessionStorage.setItem(DATE_NOW_UNLOCKED_KEY, "1");
-    } catch (error) {}
+  let touchStartY = null;
+  let refreshCheckActive = rafRefreshPending;
+  let refreshActivitySeen = rafRefreshPending;
+  let pendingRequests = 0;
+  let refreshStartedAt = rafRefreshPending ? nativeDateNow() : 0;
+  let lastActivityAt = refreshStartedAt;
+  let domObserver = null;
+  let pageLoadSeen = document.readyState === "complete";
 
-    // Change Date.now to true only after the swipe + stationary tap.
-    setDateNowState(latestConfig, true);
-    window.location.reload();
+  function markActivity() {
+    if (!refreshCheckActive) return;
+    refreshActivitySeen = true;
+    lastActivityAt = nativeDateNow();
+  }
+
+  window.addEventListener("load", function () {
+    pageLoadSeen = true;
+    markActivity();
+  }, { once: true });
+
+  document.addEventListener("readystatechange", function () {
+    if (document.readyState === "complete") {
+      pageLoadSeen = true;
+      markActivity();
+    }
+  });
+
+  if (nativeFetch) {
+    window.fetch = function () {
+      pendingRequests += 1;
+      markActivity();
+      let request;
+      try {
+        request = nativeFetch.apply(this, arguments);
+      } catch (error) {
+        pendingRequests = Math.max(0, pendingRequests - 1);
+        markActivity();
+        throw error;
+      }
+      return request.then(
+        function (response) {
+          pendingRequests = Math.max(0, pendingRequests - 1);
+          markActivity();
+          return response;
+        },
+        function (error) {
+          pendingRequests = Math.max(0, pendingRequests - 1);
+          markActivity();
+          throw error;
+        }
+      );
+    };
+  }
+
+  if (NativeXHR && NativeXHR.prototype) {
+    const originalOpen = NativeXHR.prototype.open;
+    const originalSend = NativeXHR.prototype.send;
+
+    NativeXHR.prototype.open = function () {
+      this.__dateNowRefreshTracked = false;
+      return originalOpen.apply(this, arguments);
+    };
+
+    NativeXHR.prototype.send = function () {
+      if (!this.__dateNowRefreshTracked) {
+        this.__dateNowRefreshTracked = true;
+        pendingRequests += 1;
+        markActivity();
+
+        const finish = () => {
+          if (!this.__dateNowRefreshTracked) return;
+          this.__dateNowRefreshTracked = false;
+          pendingRequests = Math.max(0, pendingRequests - 1);
+          markActivity();
+        };
+
+        this.addEventListener("loadend", finish, { once: true });
+        this.addEventListener("error", finish, { once: true });
+        this.addEventListener("abort", finish, { once: true });
+      }
+
+      try {
+        return originalSend.apply(this, arguments);
+      } catch (error) {
+        if (this.__dateNowRefreshTracked) {
+          this.__dateNowRefreshTracked = false;
+          pendingRequests = Math.max(0, pendingRequests - 1);
+          markActivity();
+        }
+        throw error;
+      }
+    };
+  }
+
+  function observePage() {
+    if (domObserver || !document.documentElement) return;
+    domObserver = new MutationObserver(function () {
+      markActivity();
+    });
+    domObserver.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      characterData: true
+    });
+  }
+
+  if (document.documentElement) {
+    observePage();
+  } else {
+    document.addEventListener("DOMContentLoaded", observePage, { once: true });
   }
 
   window.addEventListener("message", function (event) {
     const data = event && event.data;
-    if (!data || data.command !== "setSpeedConfig" || !data.config) return;
-
-    latestConfig = data.config;
-
-    if (!dateNowUnlocked) {
-      // false is the frozen Date.now mode in the existing pageScript logic.
-      window.__chickenGameFrozen = true;
-      if (data.config.cbDateNowChecked !== false) {
-        setDateNowState(data.config, false);
+    if (data && data.command === "setSpeedConfig" && data.config) {
+      latestConfig = data.config;
+      if (rafRefreshPending) {
+        // Keep RAF unfrozen during document initialization. Enable it only
+        // after load, including when the config arrives after the load event.
+        setRequestAnimationFrameEnabled(refreshPageLoaded);
       }
-    } else {
-      window.__chickenGameFrozen = false;
     }
   });
 
+  window.addEventListener("load", function () {
+    refreshPageLoaded = true;
+    if (rafRefreshPending) {
+      setRequestAnimationFrameEnabled(true);
+      // Begin checking on the refreshed document, not the document that
+      // received the swipe (which is replaced by location.reload()).
+      refreshCheckActive = true;
+      refreshActivitySeen = true;
+      refreshStartedAt = nativeDateNow();
+      lastActivityAt = refreshStartedAt;
+      nativeSetTimeout(checkRefreshCompletion, CHECK_INTERVAL_MS);
+    }
+  }, { once: true });
+
   window.addEventListener("touchstart", function (event) {
-    if (refreshTriggered || !event.touches || event.touches.length !== 1) {
-      touchStart = null;
+    if (!event.touches || event.touches.length !== 1) {
+      touchStartY = null;
       return;
     }
-
-    const touch = event.touches[0];
-    touchStart = {
-      x: touch.clientX,
-      y: touch.clientY,
-      wasAwaitingTap: awaitingTap
-    };
+    touchStartY = event.touches[0].clientY;
   }, { capture: true, passive: true });
 
+  // Bubble phase lets the game's touchend handler initiate its refresh first.
   window.addEventListener("touchend", function (event) {
-    if (
-      refreshTriggered ||
-      !touchStart ||
-      !event.changedTouches ||
-      event.changedTouches.length !== 1
-    ) {
-      touchStart = null;
+    if (touchStartY === null || !event.changedTouches || !event.changedTouches.length) {
+      touchStartY = null;
       return;
     }
 
-    const touch = event.changedTouches[0];
-    const deltaX = Math.abs(touch.clientX - touchStart.x);
-    const deltaY = Math.abs(touch.clientY - touchStart.y);
-    const wasAwaitingTap = touchStart.wasAwaitingTap;
-    const swipeUpDistance = touchStart.y - touch.clientY;
-    touchStart = null;
+    const swipeUpDistance = touchStartY - event.changedTouches[0].clientY;
+    touchStartY = null;
 
-    // After the first swipe, require a separate touch with exactly 0px movement.
-    if (wasAwaitingTap) {
-      if (deltaX === TAP_MOVEMENT_PX && deltaY === TAP_MOVEMENT_PX) {
-        triggerTapAction();
-      }
+    if (swipeUpDistance < SWIPE_UP_THRESHOLD_PX || refreshCheckActive) {
       return;
     }
 
-    if (swipeUpDistance >= SWIPE_UP_THRESHOLD_PX) {
-      awaitingTap = true;
+    // Record the 30 px swipe. RAF stays unfrozen during document loading,
+    // is enabled after the refreshed document's load event and stays enabled
+    // when refresh activity has settled.
+    rafRefreshPending = true;
+    refreshPageLoaded = false;
+    try {
+      sessionStorage.setItem(RAF_REFRESH_SESSION_KEY, "1");
+    } catch (error) {
+      // The current-page enable still works if session storage is unavailable.
     }
+
+    if (latestConfig) {
+      const swipeConfig = Object.assign({}, latestConfig, {
+        cbDateNowChecked: false,
+        cbRequestAnimationFrameChecked: false
+      });
+      latestConfig = swipeConfig;
+      window.postMessage({ command: "setSpeedConfig", config: swipeConfig }, "*");
+    }
+
+    // A swipe of at least 30 px refreshes the website after the config is set.
+    refreshCheckActive = true;
+    nativeSetTimeout(function () {
+      window.location.reload();
+    }, 50);
+
+    refreshActivitySeen = false;
+    refreshStartedAt = nativeDateNow();
+    lastActivityAt = refreshStartedAt;
+
+    // Let the current touch event dispatch finish before checking for refresh
+    // activity. If the document is still loading, wait for its load event too.
+    nativeSetTimeout(checkRefreshCompletion, 0);
   }, { capture: false, passive: true });
+
+  function checkRefreshCompletion() {
+    if (!refreshCheckActive) return;
+
+    const now = nativeDateNow();
+    const minimumRefreshWindowPassed = now - refreshStartedAt >= MIN_REFRESH_WINDOW_MS;
+    const quietLongEnough = now - lastActivityAt >= QUIET_WINDOW_MS;
+    const documentLoaded = pageLoadSeen || document.readyState === "complete";
+
+    if (
+      minimumRefreshWindowPassed &&
+      documentLoaded &&
+      refreshActivitySeen &&
+      pendingRequests === 0 &&
+      quietLongEnough
+    ) {
+      // At the end of the game refresh, briefly disable RAF and immediately
+      // re-enable it so the final state is enabled.
+      setRequestAnimationFrameEnabled(false);
+      setRequestAnimationFrameEnabled(true);
+      rafRefreshPending = false;
+
+      if (latestConfig) {
+        const disabledConfig = Object.assign({}, latestConfig, {
+          cbDateNowChecked: false
+        });
+        latestConfig = disabledConfig;
+        window.postMessage({ command: "setSpeedConfig", config: disabledConfig }, "*");
+
+        const enabledConfig = Object.assign({}, disabledConfig, {
+          cbDateNowChecked: true
+        });
+        latestConfig = enabledConfig;
+        window.postMessage({ command: "setSpeedConfig", config: enabledConfig }, "*");
+      }
+      refreshCheckActive = false;
+      return;
+    }
+
+    // Keep waiting while loading or while detectable refresh activity continues.
+    // Canvas-only refreshes that produce no network/DOM signals cannot be
+    // reliably distinguished from a swipe that did not refresh the game.
+    nativeSetTimeout(checkRefreshCompletion, CHECK_INTERVAL_MS);
+  }
 })();
