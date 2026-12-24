@@ -36,7 +36,8 @@
     }
 
     const touch = event.changedTouches[0];
-    const swipeUpDistance = touchStart.y - touch.clientY;
+    const startPoint = touchStart;
+    const swipeUpDistance = startPoint.y - touch.clientY;
     touchStart = null;
 
     if (swipeUpDistance < SWIPE_UP_THRESHOLD_PX || refreshTriggered) return;
@@ -54,14 +55,14 @@
 
     // The swipe only detects the gesture; the synthetic tap itself has 0 px
     // movement and is dispatched at the original touch-start coordinates.
-    const tapTarget = document.elementFromPoint(touchStart.x, touchStart.y);
+    const tapTarget = document.elementFromPoint(startPoint.x, startPoint.y);
     if (tapTarget) {
       tapTarget.dispatchEvent(new MouseEvent("click", {
         bubbles: true,
         cancelable: true,
         view: window,
-        clientX: touchStart.x,
-        clientY: touchStart.y
+        clientX: startPoint.x,
+        clientY: startPoint.y
       }));
     }
 
