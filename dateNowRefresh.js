@@ -212,8 +212,8 @@
     }, 0);
   }
 
-  // Only a movement event with exactly 0 px of coordinate change triggers
-  // refresh. A stationary tap/pointerup by itself never triggers refresh.
+  // A zero-delta movement sample triggers refresh. Non-zero movement is
+  // never prevented, canceled, or used to cancel later zero-delta samples.
   window.addEventListener("pointerdown", function (event) {
     if (event.pointerType !== "touch" || !event.isPrimary || zeroPixelRefreshStarted) {
       return;
@@ -233,17 +233,19 @@
       return;
     }
 
-    // Require an actual pointermove event, but accept only a 0 px delta.
-    if (pointerStartX === event.clientX && pointerStartY === event.clientY) {
-      pointerStartX = null;
-      pointerStartY = null;
+    const zeroPixelDelta =
+      pointerStartX === event.clientX &&
+      pointerStartY === event.clientY;
+
+    // Keep the latest coordinates so movement is measured sample-to-sample.
+    // A non-zero sample is allowed to continue normally; it does not cancel
+    // tracking or suppress a later exact 0 px movement sample.
+    pointerStartX = event.clientX;
+    pointerStartY = event.clientY;
+
+    if (zeroPixelDelta) {
       activePointerId = null;
       startZeroPixelRefresh();
-    } else {
-      // Any movement away from the original point cancels this gesture.
-      pointerStartX = null;
-      pointerStartY = null;
-      activePointerId = null;
     }
   }, { capture: true, passive: true });
 
@@ -261,7 +263,7 @@
     activePointerId = null;
   }, { capture: true, passive: true });
 
-  // Touch Events fallback: require touchmove with unchanged coordinates.
+  // Touch fallback: compare each touchmove sample with the previous one.
   window.addEventListener("touchstart", function (event) {
     if (!event.touches || event.touches.length !== 1 || zeroPixelRefreshStarted) {
       touchStartX = null;
@@ -283,15 +285,15 @@
     }
 
     const touch = event.touches[0];
-    if (touchStartX === touch.clientX && touchStartY === touch.clientY) {
-      touchStartX = null;
-      touchStartY = null;
-      startZeroPixelRefresh();
-    } else {
-      // Any non-zero movement cancels the zero-pixel gesture.
-      touchStartX = null;
-      touchStartY = null;
-    }
+    const zeroPixelDelta =
+      touchStartX === touch.clientX &&
+      touchStartY === touch.clientY;
+
+    // Update the sample position without canceling the ongoing movement.
+    touchStartX = touch.clientX;
+    touchStartY = touch.clientY;
+
+    if (zeroPixelDelta) startZeroPixelRefresh();
   }, { capture: true, passive: true });
 
   window.addEventListener("touchend", function () {
