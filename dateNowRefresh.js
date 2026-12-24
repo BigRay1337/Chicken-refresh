@@ -1,4 +1,4 @@
-// Detect a zero-pixel touch (no vertical movement) as the game's refresh trigger. Keep Date.now enabled while
+// Detect each tap as the game's zero-pixel refresh trigger. Keep Date.now enabled while
 // the refresh produces network/DOM activity, then disable it after requests
 // finish and the page has been quiet. This does not reload the browser tab.
 (function () {
@@ -33,7 +33,6 @@
     window.postMessage({ command: "setSpeedConfig", config: nextConfig }, "*");
   }
 
-  let touchStartY = null;
   let refreshCheckActive = rafRefreshPending;
   let refreshActivitySeen = rafRefreshPending;
   let pendingRequests = 0;
@@ -172,33 +171,13 @@
     }
   }, { once: true });
 
-  window.addEventListener("touchstart", function (event) {
-    if (!event.touches || event.touches.length !== 1) {
-      touchStartY = null;
-      return;
-    }
-    touchStartY = event.touches[0].clientY;
-  }, { capture: true, passive: true });
-
-  // Bubble phase lets the game's touchend handler initiate its refresh first.
-  window.addEventListener("touchend", function (event) {
-    if (touchStartY === null || !event.changedTouches || !event.changedTouches.length) {
-      touchStartY = null;
-      return;
-    }
-
-    const touchEndY = event.changedTouches[0].clientY;
-    const touchMovement = Math.abs(touchStartY - touchEndY);
-    touchStartY = null;
-
-    // Only a touch with exactly zero vertical movement triggers the refresh.
-    if (touchMovement !== 0) {
-      return;
-    }
-
-    // Record the zero-pixel touch. RAF stays unfrozen during document loading,
-    // is enabled after the refreshed document's load event and stays enabled
-    // when refresh activity has settled.
+  // A browser click is generated for a tap, but not for a swipe/drag.
+  // Using click avoids rejecting normal taps because of tiny finger-position
+  // changes between touchstart and touchend.
+  window.addEventListener("click", function () {
+    // Record the tap. RAF stays unfrozen during document loading, is enabled
+    // after the refreshed document's load event and stays enabled when
+    // refresh activity has settled.
     rafRefreshPending = true;
     refreshPageLoaded = false;
     try {
@@ -208,15 +187,15 @@
     }
 
     if (latestConfig) {
-      const swipeConfig = Object.assign({}, latestConfig, {
+      const tapConfig = Object.assign({}, latestConfig, {
         cbDateNowChecked: false,
         cbRequestAnimationFrameChecked: false
       });
-      latestConfig = swipeConfig;
-      window.postMessage({ command: "setSpeedConfig", config: swipeConfig }, "*");
+      latestConfig = tapConfig;
+      window.postMessage({ command: "setSpeedConfig", config: tapConfig }, "*");
     }
 
-    // A zero-pixel touch refreshes the game page after the config is set.
+    // Refresh the current game frame after the tap has been processed.
     refreshCheckActive = true;
     nativeSetTimeout(function () {
       window.location.reload();
@@ -225,11 +204,8 @@
     refreshActivitySeen = false;
     refreshStartedAt = nativeDateNow();
     lastActivityAt = refreshStartedAt;
-
-    // Let the current touch event dispatch finish before checking for refresh
-    // activity. If the document is still loading, wait for its load event too.
     nativeSetTimeout(checkRefreshCompletion, 0);
-  }, { capture: false, passive: true });
+  }, { capture: true, passive: true });
 
   function checkRefreshCompletion() {
     if (!refreshCheckActive) return;
