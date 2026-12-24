@@ -78,14 +78,14 @@
     if (swipeUpDistance < SWIPE_UP_THRESHOLD_PX) return;
 
     refreshTriggered = true;
+    applyDateNowDisabled(latestConfig);
+
     try {
       sessionStorage.setItem(DATE_NOW_DISABLED_KEY, "1");
       disableDateNowAfterReload = true;
     } catch (error) {
       // The pre-refresh setting still applies if storage is unavailable.
     }
-
-    applyDateNowDisabled(latestConfig);
 
     // This script runs in all frames, so a swipe inside the game iframe
     // refreshes that iframe immediately without reloading the parent tab.
