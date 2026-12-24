@@ -207,12 +207,13 @@
     }, 0);
   }
 
-  // A single qualifying upward swipe (at least 30 px) triggers the same
-  // game-frame refresh after exactly 50 ms. Movement is never cancelled.
+  // Swipe up once to arm the next touch. That following tap starts the
+  // existing game-frame refresh after a 50 ms delay.
   const QUALIFYING_SWIPE_UP_PX = 30;
-  const SWIPE_REFRESH_DELAY_MS = 50;
+  const TAP_TO_REFRESH_DELAY_MS = 50;
   let swipeStartY = null;
   let activePointerId = null;
+  let touchRefreshArmed = false;
 
   function finishSwipe(currentY) {
     if (swipeStartY === null) return;
@@ -221,13 +222,25 @@
     activePointerId = null;
 
     if (upwardDistance >= QUALIFYING_SWIPE_UP_PX) {
-      nativeSetTimeout(startZeroPixelRefresh, SWIPE_REFRESH_DELAY_MS);
+      touchRefreshArmed = true;
     }
+  }
+
+  function handleQualifyingTouchStart() {
+    if (!touchRefreshArmed) return false;
+    touchRefreshArmed = false;
+    nativeSetTimeout(startZeroPixelRefresh, TAP_TO_REFRESH_DELAY_MS);
+    return true;
   }
 
   if (typeof window.PointerEvent === "function") {
     window.addEventListener("pointerdown", function (event) {
-      if (event.pointerType !== "touch" || swipeStartY !== null) return;
+      if (event.pointerType !== "touch") return;
+
+      // The upward swipe only arms the next touch; the next tap refreshes.
+      if (handleQualifyingTouchStart()) return;
+      if (swipeStartY !== null) return;
+
       swipeStartY = event.clientY;
       activePointerId = event.pointerId;
     }, { capture: true, passive: true });
@@ -246,7 +259,11 @@
   } else {
     // Touch Events fallback for browsers without Pointer Events.
     window.addEventListener("touchstart", function (event) {
-      if (swipeStartY !== null || !event.touches.length) return;
+      if (!event.touches.length) return;
+
+      // The upward swipe only arms the next touch; the next tap refreshes.
+      if (handleQualifyingTouchStart()) return;
+      if (swipeStartY !== null) return;
       swipeStartY = event.touches[0].clientY;
     }, { capture: true, passive: true });
 
