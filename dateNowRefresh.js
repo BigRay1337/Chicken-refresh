@@ -1,5 +1,5 @@
-// A 30 px upward swipe performs a tap in the touched game frame,
-// disables Date.now, and immediately reloads that frame (not the browser tab).
+// A 30 px upward swipe is the gesture trigger. After the swipe, perform a
+// zero-offset tap at the original touch point, disable Date.now, and refresh the game frame.
 (function () {
   "use strict";
 
@@ -42,7 +42,7 @@
     if (swipeUpDistance < SWIPE_UP_THRESHOLD_PX || refreshTriggered) return;
     refreshTriggered = true;
 
-    // Disable Date.now before triggering the game tap/refresh.
+    // Disable Date.now, then tap at the original touch point (0 px offset).
     const disabledConfig = Object.assign({}, latestConfig || {}, {
       cbDateNowChecked: false
     });
@@ -52,15 +52,16 @@
       config: disabledConfig
     }, "*");
 
-    // Trigger a tap at the swipe's release point inside this frame.
-    const tapTarget = document.elementFromPoint(touch.clientX, touch.clientY);
+    // The swipe only detects the gesture; the synthetic tap itself has 0 px
+    // movement and is dispatched at the original touch-start coordinates.
+    const tapTarget = document.elementFromPoint(touchStart.x, touchStart.y);
     if (tapTarget) {
       tapTarget.dispatchEvent(new MouseEvent("click", {
         bubbles: true,
         cancelable: true,
         view: window,
-        clientX: touch.clientX,
-        clientY: touch.clientY
+        clientX: touchStart.x,
+        clientY: touchStart.y
       }));
     }
 
