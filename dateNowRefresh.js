@@ -28,7 +28,7 @@
       cbSetIntervalChecked: true,
       cbSetTimeoutChecked: false,
       cbPerformanceNowChecked: false,
-      cbDateNowChecked: false,
+      cbDateNowChecked: true,
       cbRequestAnimationFrameChecked: true
     }, config || {}, { cbDateNowChecked: enabled });
 
@@ -59,12 +59,11 @@
     if (data && data.command === "setSpeedConfig" && data.config) {
       latestConfig = data.config;
 
-      // Hold Date.now at false before the gesture. After the gesture,
-      // allow the configured true state to pass through unchanged.
+      // Force Date.now true even while the game remains frozen before the gesture.
       if (!dateNowUnlocked) {
         window.__chickenGameFrozen = true;
-        if (data.config.cbDateNowChecked !== false) {
-          setDateNowState(data.config, false);
+        if (data.config.cbDateNowChecked !== true) {
+          setDateNowState(data.config, true);
         }
       } else {
         window.__chickenGameFrozen = false;
