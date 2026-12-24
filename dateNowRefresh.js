@@ -1,8 +1,12 @@
-// A 30 px upward swipe only arms the next gesture.
-// The immediately following exact 0 px swipe triggers Date.now off and the game-layer click.
-// Each successful refresh resets the sequence; no browser/tab reload is requested.
+// Only run inside an iframe so the game frame can be refreshed without
+// reloading the surrounding browser page. A 30 px upward swipe arms the
+// next exact 0 px gesture; that second gesture disables Date.now and reloads
+// only this iframe. Reloading resets the gesture sequence for the next cycle.
 (function () {
   "use strict";
+
+  // Do not attach this refresh gesture to the top-level browser page.
+  if (window === window.top) return;
 
   const SWIPE_UP_THRESHOLD_PX = 30;
   let touchStart = null;
@@ -45,7 +49,7 @@
     const movementY = Math.abs(endY - startPoint.y);
     touchStart = null;
 
-    // First gesture: a 30 px upward swipe only arms the zero-pixel gesture.
+    // First gesture: a 30 px upward swipe only arms the next gesture.
     if (!waitingForZeroSwipe) {
       if (swipeUpDistance >= SWIPE_UP_THRESHOLD_PX) {
         waitingForZeroSwipe = true;
@@ -53,10 +57,10 @@
       return;
     }
 
-    // Only the next exact 0 px gesture can trigger the game refresh.
+    // Second gesture: only an exact 0 px movement triggers the frame refresh.
     if (movementX !== 0 || movementY !== 0) return;
 
-    // Reset immediately so every later refresh requires a new 30 px swipe.
+    // Reset before refreshing; the reloaded iframe starts disarmed.
     waitingForZeroSwipe = false;
 
     // Date.now remains unchanged until the qualifying 0 px gesture.
@@ -69,16 +73,7 @@
       config: disabledConfig
     }, "*");
 
-    // Trigger the game layer only from the 0 px gesture.
-    const gameTarget = document.elementFromPoint(startPoint.x, startPoint.y);
-    if (gameTarget) {
-      gameTarget.dispatchEvent(new MouseEvent("click", {
-        bubbles: true,
-        cancelable: true,
-        view: window,
-        clientX: startPoint.x,
-        clientY: startPoint.y
-      }));
-    }
+    // Browser-style refresh of this iframe only, not the parent page/tab.
+    window.location.reload();
   }, { capture: false, passive: true });
 })();
