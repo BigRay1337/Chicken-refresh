@@ -23,7 +23,7 @@
   window.addEventListener("touchstart", function (event) {
     if (refreshing) return;
 
-    // Require one finger for each gesture; ignore multitouch starts.
+    // Each gesture must begin with exactly one finger.
     if (event.touches && event.touches.length === 1) {
       const touch = event.touches[0];
       touchStart = {
@@ -35,10 +35,11 @@
       };
     } else {
       touchStart = null;
+      waitingForZeroSwipe = false;
     }
   }, { capture: true, passive: true });
 
-  // Track movement during the gesture, not just the final touchend position.
+  // Track the full movement path, since touchend coordinates can be unreliable.
   window.addEventListener("touchmove", function (event) {
     if (!touchStart || refreshing) return;
 
@@ -50,7 +51,7 @@
     const dx = touch.clientX - touchStart.x;
     const dy = touchStart.y - touch.clientY;
     if (dx !== 0 || dy !== 0) touchStart.moved = true;
-    if (dy > touchStart.maxUp) touchStart.maxUp = dy;
+    touchStart.maxUp = Math.max(touchStart.maxUp, dy);
   }, { capture: true, passive: true });
 
   window.addEventListener("touchend", function (event) {
@@ -67,11 +68,11 @@
     const gesture = touchStart;
     const finalX = touch.clientX - gesture.x;
     const finalY = touch.clientY - gesture.y;
-    const maxUp = Math.max(gesture.maxUp, -finalY);
     const moved = gesture.moved || finalX !== 0 || finalY !== 0;
+    const maxUp = Math.max(gesture.maxUp, -finalY);
     touchStart = null;
 
-    // First gesture: an upward movement of at least 30 px only arms the next touch.
+    // Gesture one: a 30 px upward swipe only arms the next separate touch.
     if (!waitingForZeroSwipe) {
       if (maxUp >= SWIPE_UP_THRESHOLD_PX) {
         waitingForZeroSwipe = true;
@@ -79,14 +80,14 @@
       return;
     }
 
-    // Second gesture: require a separate touch with absolutely no movement.
+    // Gesture two: only a truly stationary 0 px touch can refresh the game.
     if (moved) {
-      // A non-zero second gesture cancels the sequence; start over with 30 px up.
+      // Any moving second gesture cancels the sequence; a new 30 px swipe is required.
       waitingForZeroSwipe = false;
       return;
     }
 
-    // Disarm before reloading; the reloaded game frame starts a new cycle.
+    // Disarm before reload so each new game load requires the sequence again.
     waitingForZeroSwipe = false;
     refreshing = true;
 
@@ -99,7 +100,7 @@
       config: disabledConfig
     }, "*");
 
-    // Browser-style reload of this iframe only; never reload the parent tab.
+    // Reload this iframe like a browser refresh, without reloading the parent page.
     window.location.reload();
   }, { capture: true, passive: true });
 
