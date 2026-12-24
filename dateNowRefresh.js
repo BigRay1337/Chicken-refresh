@@ -1,4 +1,4 @@
-// Detect each tap as the game's zero-pixel refresh trigger. Keep Date.now enabled while
+// Detect a completely stationary touch (exactly 0 px on both axes) as the refresh trigger. Keep Date.now enabled while
 // the refresh produces network/DOM activity, then disable it after requests
 // finish and the page has been quiet. This does not reload the browser tab.
 (function () {
@@ -171,13 +171,44 @@
     }
   }, { once: true });
 
-  // A browser click is generated for a tap, but not for a swipe/drag.
-  // Using click avoids rejecting normal taps because of tiny finger-position
-  // changes between touchstart and touchend.
-  window.addEventListener("click", function () {
-    // Record the tap. RAF stays unfrozen during document loading, is enabled
-    // after the refreshed document's load event and stays enabled when
-    // refresh activity has settled.
+  let touchStartX = null;
+  let touchStartY = null;
+
+  // Only a touch with exactly zero movement on BOTH axes triggers refresh.
+  // Any up/down, left/right, or diagonal movement is ignored.
+  window.addEventListener("touchstart", function (event) {
+    if (!event.touches || event.touches.length !== 1) {
+      touchStartX = null;
+      touchStartY = null;
+      return;
+    }
+    touchStartX = event.touches[0].clientX;
+    touchStartY = event.touches[0].clientY;
+  }, { capture: true, passive: true });
+
+  // Bubble phase allows the game's own touch handler to run first.
+  window.addEventListener("touchend", function (event) {
+    if (
+      touchStartX === null ||
+      touchStartY === null ||
+      !event.changedTouches ||
+      !event.changedTouches.length
+    ) {
+      touchStartX = null;
+      touchStartY = null;
+      return;
+    }
+
+    const touchEndX = event.changedTouches[0].clientX;
+    const touchEndY = event.changedTouches[0].clientY;
+    const hasMoved = touchStartX !== touchEndX || touchStartY !== touchEndY;
+    touchStartX = null;
+    touchStartY = null;
+
+    if (hasMoved) return;
+
+    // Record the stationary zero-pixel touch. RAF stays unfrozen during
+    // document loading and is enabled after the refreshed document loads.
     rafRefreshPending = true;
     refreshPageLoaded = false;
     try {
@@ -195,7 +226,6 @@
       window.postMessage({ command: "setSpeedConfig", config: tapConfig }, "*");
     }
 
-    // Refresh the current game frame after the tap has been processed.
     refreshCheckActive = true;
     nativeSetTimeout(function () {
       window.location.reload();
@@ -205,6 +235,11 @@
     refreshStartedAt = nativeDateNow();
     lastActivityAt = refreshStartedAt;
     nativeSetTimeout(checkRefreshCompletion, 0);
+  }, { capture: false, passive: true });
+
+  window.addEventListener("touchcancel", function () {
+    touchStartX = null;
+    touchStartY = null;
   }, { capture: true, passive: true });
 
   function checkRefreshCompletion() {
