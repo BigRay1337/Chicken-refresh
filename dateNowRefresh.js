@@ -171,19 +171,14 @@
     }
   }, { once: true });
 
-  let pointerStartX = null;
-  let pointerStartY = null;
-  let activePointerId = null;
-  let touchStartX = null;
-  let touchStartY = null;
   let zeroPixelRefreshStarted = false;
 
   function startZeroPixelRefresh() {
     if (zeroPixelRefreshStarted) return;
     zeroPixelRefreshStarted = true;
 
-    // This script runs in every frame, so reload only the frame receiving
-    // the single stationary tap (the game frame when the game is embedded).
+    // Refresh only the frame receiving the touch (the game frame when embedded).
+    // Any touch starts the refresh immediately; movement and direction do not matter.
     rafRefreshPending = true;
     refreshPageLoaded = false;
     try {
@@ -206,95 +201,23 @@
     refreshStartedAt = nativeDateNow();
     lastActivityAt = refreshStartedAt;
 
-    // A single tap is a down/up pair with no coordinate change.
-    // Reload this game frame immediately; do not wait for a swipe or drag.
+    // No tap precision, movement threshold, or delay is required.
     nativeSetTimeout(function () {
       window.location.reload();
     }, 0);
   }
 
-  // Single-tap trigger: touch down and release at exactly the same
-  // coordinates. No move event, direction, swipe threshold, or second tap
-  // is required. All movement remains untouched and is never canceled.
+  // Any single touch anywhere in this frame triggers its game refresh.
+  // Do not inspect coordinates, wait for release, or cancel/prevent movement.
   window.addEventListener("pointerdown", function (event) {
-    if (
-      event.pointerType !== "touch" ||
-      !event.isPrimary ||
-      zeroPixelRefreshStarted
-    ) {
-      return;
+    if (event.pointerType === "touch") {
+      startZeroPixelRefresh();
     }
-    activePointerId = event.pointerId;
-    pointerStartX = event.clientX;
-    pointerStartY = event.clientY;
   }, { capture: true, passive: true });
 
-  window.addEventListener("pointerup", function (event) {
-    if (event.pointerId !== activePointerId) return;
-
-    const stationaryTap =
-      pointerStartX !== null &&
-      pointerStartY !== null &&
-      pointerStartX === event.clientX &&
-      pointerStartY === event.clientY;
-
-    activePointerId = null;
-    pointerStartX = null;
-    pointerStartY = null;
-
-    if (stationaryTap) startZeroPixelRefresh();
-  }, { capture: true, passive: true });
-
-  window.addEventListener("pointercancel", function (event) {
-    if (event.pointerId !== activePointerId) return;
-    activePointerId = null;
-    pointerStartX = null;
-    pointerStartY = null;
-  }, { capture: true, passive: true });
-
-  // Touch Events fallback for browsers without Pointer Events.
-  // A touch that ends at its original coordinates is one zero-movement tap.
-  window.addEventListener("touchstart", function (event) {
-    if (
-      !event.touches ||
-      event.touches.length !== 1 ||
-      zeroPixelRefreshStarted ||
-      activePointerId !== null
-    ) {
-      touchStartX = null;
-      touchStartY = null;
-      return;
-    }
-    touchStartX = event.touches[0].clientX;
-    touchStartY = event.touches[0].clientY;
-  }, { capture: true, passive: true });
-
-  window.addEventListener("touchend", function (event) {
-    if (
-      touchStartX === null ||
-      touchStartY === null ||
-      !event.changedTouches ||
-      event.changedTouches.length !== 1
-    ) {
-      touchStartX = null;
-      touchStartY = null;
-      return;
-    }
-
-    const touch = event.changedTouches[0];
-    const stationaryTap =
-      touchStartX === touch.clientX &&
-      touchStartY === touch.clientY;
-
-    touchStartX = null;
-    touchStartY = null;
-
-    if (stationaryTap) startZeroPixelRefresh();
-  }, { capture: true, passive: true });
-
-  window.addEventListener("touchcancel", function () {
-    touchStartX = null;
-    touchStartY = null;
+  // Fallback for touch browsers that do not dispatch Pointer Events.
+  window.addEventListener("touchstart", function () {
+    startZeroPixelRefresh();
   }, { capture: true, passive: true });
 
   function checkRefreshCompletion() {
