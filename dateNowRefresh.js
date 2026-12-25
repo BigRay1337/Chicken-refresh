@@ -207,12 +207,12 @@
     }, 0);
   }
 
-  // Swipe up 30 px once to arm four stationary touch gestures.
+  // Swipe up 30 px once to arm the 2.5 stationary-swipe sequence.
   // A small coordinate tolerance avoids losing taps to touchscreen jitter.
   const QUALIFYING_SWIPE_UP_PX = 30;
   const ZERO_PIXEL_TOLERANCE_PX = 8;
   const ZERO_PIXEL_TOUCH_WINDOW_MS = 700;
-  const REQUIRED_ZERO_PIXEL_TOUCHES = 4;
+  const REQUIRED_ZERO_PIXEL_TOUCHES = 2;
   let swipeStart = null;
   let activePointerId = null;
   let touchRefreshArmed = false;
@@ -233,7 +233,26 @@
   }
 
   function beginZeroPixelTouch(x, y) {
+    const now = nativeDateNow();
+    if (
+      zeroPixelTouchCount > 0 &&
+      now - lastZeroPixelTouchAt > ZERO_PIXEL_TOUCH_WINDOW_MS
+    ) {
+      zeroPixelTouchCount = 0;
+    }
+
+    // Two complete stationary swipes count as 2; starting the third is
+    // the halfway (0.5) swipe and triggers the frame refresh immediately.
+    if (zeroPixelTouchCount >= REQUIRED_ZERO_PIXEL_TOUCHES) {
+      touchRefreshArmed = false;
+      zeroPixelTouchCount = 0;
+      lastZeroPixelTouchAt = 0;
+      nativeSetTimeout(startZeroPixelRefresh, 0);
+      return true;
+    }
+
     swipeStart = { x: x, y: y, zeroPixelCandidate: true };
+    return false;
   }
 
   function finishZeroPixelTouch(x, y) {
@@ -274,8 +293,8 @@
       if (event.pointerType !== "touch") return;
 
       if (touchRefreshArmed) {
-        beginZeroPixelTouch(event.clientX, event.clientY);
-        activePointerId = event.pointerId;
+        const refreshTriggered = beginZeroPixelTouch(event.clientX, event.clientY);
+        activePointerId = refreshTriggered ? null : event.pointerId;
         return;
       }
       if (swipeStart !== null) return;
