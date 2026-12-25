@@ -290,6 +290,7 @@
     const isStationaryTouch =
       movementX <= ZERO_PIXEL_TOLERANCE_PX &&
       movementY <= ZERO_PIXEL_TOLERANCE_PX;
+    const touchDuration = Math.max(0, nativeDateNow() - swipeStart.startedAt);
 
     swipeStart = null;
     activePointerId = null;
@@ -304,7 +305,7 @@
       zeroPixelTouchDurationTotal = 0;
     }
 
-    zeroPixelTouchDurationTotal += Math.max(0, now - swipeStart.startedAt);
+    zeroPixelTouchDurationTotal += touchDuration;
     zeroPixelTouchCount += 1;
     lastZeroPixelTouchAt = now;
 
