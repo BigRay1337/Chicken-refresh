@@ -207,12 +207,12 @@
     }, 0);
   }
 
-  // Swipe up 30 px once to arm five stationary touch gestures.
+  // Swipe up 30 px once to arm three stationary touch gestures.
   // A small coordinate tolerance avoids losing taps to touchscreen jitter.
   const QUALIFYING_SWIPE_UP_PX = 30;
   const ZERO_PIXEL_TOLERANCE_PX = 8;
   const ZERO_PIXEL_TOUCH_WINDOW_MS = 700;
-  const REQUIRED_ZERO_PIXEL_TOUCHES = 5;
+  const REQUIRED_ZERO_PIXEL_TOUCHES = 3;
   let swipeStart = null;
   let activePointerId = null;
   let touchRefreshArmed = false;
