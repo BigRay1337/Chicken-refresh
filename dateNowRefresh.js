@@ -214,6 +214,7 @@
   const ZERO_PIXEL_TOLERANCE_PX = 8;
   const ZERO_PIXEL_TOUCH_WINDOW_MS = 700;
   const REQUIRED_ZERO_PIXEL_TOUCHES = 3;
+  const FINAL_ZERO_PIXEL_HOLD_MS = 600;
   let swipeStart = null;
   let activePointerId = null;
   let touchRefreshArmed = false;
@@ -242,6 +243,21 @@
   }
 
   function beginZeroPixelTouch(x, y) {
+    if (zeroPixelTouchCount >= REQUIRED_ZERO_PIXEL_TOUCHES) {
+      cancelFinalHold();
+      swipeStart = { x: x, y: y, finalHold: true };
+      finalHoldTimer = nativeSetTimeout(function () {
+        if (!swipeStart || !swipeStart.finalHold) return;
+        swipeStart = null;
+        activePointerId = null;
+        touchRefreshArmed = false;
+        zeroPixelTouchCount = 0;
+        lastZeroPixelTouchAt = 0;
+        startZeroPixelRefresh();
+      }, FINAL_ZERO_PIXEL_HOLD_MS);
+      return true;
+    }
+
     const now = nativeDateNow();
     if (
       zeroPixelTouchCount > 0 &&
@@ -255,7 +271,14 @@
   }
 
   function finishZeroPixelTouch(x, y) {
-    if (!swipeStart || !swipeStart.zeroPixelCandidate) return false;
+    if (!swipeStart) return false;
+    if (swipeStart.finalHold) {
+      cancelFinalHold();
+      swipeStart = null;
+      activePointerId = null;
+      return true;
+    }
+    if (!swipeStart.zeroPixelCandidate) return false;
 
     const movementX = Math.abs(x - swipeStart.x);
     const movementY = Math.abs(y - swipeStart.y);
@@ -278,14 +301,8 @@
     zeroPixelTouchCount += 1;
     lastZeroPixelTouchAt = now;
 
-    // Three stationary touches complete 70% of the four-tap threshold.
-    // Refresh immediately on the third touch; a fourth touch is not needed.
-    if (zeroPixelTouchCount >= REQUIRED_ZERO_PIXEL_TOUCHES) {
-      touchRefreshArmed = false;
-      zeroPixelTouchCount = 0;
-      lastZeroPixelTouchAt = 0;
-      startZeroPixelRefresh();
-    }
+    // After three completed stationary touches, the fourth must remain
+    // stationary and held for FINAL_ZERO_PIXEL_HOLD_MS before refreshing.
     return true;
   }
 
@@ -318,7 +335,7 @@
 
     window.addEventListener("pointerup", function (event) {
       if (event.pointerType !== "touch" || event.pointerId !== activePointerId) return;
-      if (swipeStart && swipeStart.zeroPixelCandidate) {
+      if (swipeStart && (swipeStart.zeroPixelCandidate || swipeStart.finalHold)) {
         finishZeroPixelTouch(event.clientX, event.clientY);
       } else {
         finishSwipe(event.clientX, event.clientY);
@@ -362,7 +379,7 @@
     window.addEventListener("touchend", function (event) {
       if (!swipeStart || !event.changedTouches.length) return;
       const touch = event.changedTouches[0];
-      if (swipeStart.zeroPixelCandidate) {
+      if (swipeStart.zeroPixelCandidate || swipeStart.finalHold) {
         finishZeroPixelTouch(touch.clientX, touch.clientY);
       } else {
         finishSwipe(touch.clientX, touch.clientY);
