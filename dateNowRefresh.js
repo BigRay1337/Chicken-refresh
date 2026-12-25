@@ -269,6 +269,7 @@
       now - lastZeroPixelTouchAt > ZERO_PIXEL_TOUCH_WINDOW_MS
     ) {
       zeroPixelTouchCount = 0;
+      zeroPixelTouchDurationTotal = 0;
     }
 
     swipeStart = { x: x, y: y, zeroPixelCandidate: true };
@@ -310,7 +311,7 @@
     lastZeroPixelTouchAt = now;
 
     // After three completed stationary touches, the fourth must remain
-    // stationary and held for FINAL_ZERO_PIXEL_HOLD_MS before refreshing.
+    // stationary until 10% of their average touch duration has elapsed.
     return true;
   }
 
