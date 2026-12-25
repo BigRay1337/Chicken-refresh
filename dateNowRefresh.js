@@ -207,16 +207,17 @@
     }, 0);
   }
 
-  // Swipe up 30 px once to arm two stationary touch gestures.
+  // Swipe up 30 px once to arm five stationary touch gestures.
   // A small coordinate tolerance avoids losing taps to touchscreen jitter.
   const QUALIFYING_SWIPE_UP_PX = 30;
   const ZERO_PIXEL_TOLERANCE_PX = 8;
-  const DOUBLE_TOUCH_WINDOW_MS = 700;
+  const ZERO_PIXEL_TOUCH_WINDOW_MS = 700;
+  const REQUIRED_ZERO_PIXEL_TOUCHES = 5;
   let swipeStart = null;
   let activePointerId = null;
   let touchRefreshArmed = false;
   let zeroPixelTouchCount = 0;
-  let firstZeroPixelTouchAt = 0;
+  let lastZeroPixelTouchAt = 0;
 
   function finishSwipe(currentX, currentY) {
     if (!swipeStart) return;
@@ -227,7 +228,7 @@
     if (upwardDistance >= QUALIFYING_SWIPE_UP_PX) {
       touchRefreshArmed = true;
       zeroPixelTouchCount = 0;
-      firstZeroPixelTouchAt = 0;
+      lastZeroPixelTouchAt = 0;
     }
   }
 
@@ -250,16 +251,20 @@
 
     const now = nativeDateNow();
     if (
-      zeroPixelTouchCount === 1 &&
-      now - firstZeroPixelTouchAt <= DOUBLE_TOUCH_WINDOW_MS
+      zeroPixelTouchCount > 0 &&
+      now - lastZeroPixelTouchAt > ZERO_PIXEL_TOUCH_WINDOW_MS
     ) {
+      zeroPixelTouchCount = 0;
+    }
+
+    zeroPixelTouchCount += 1;
+    lastZeroPixelTouchAt = now;
+
+    if (zeroPixelTouchCount >= REQUIRED_ZERO_PIXEL_TOUCHES) {
       touchRefreshArmed = false;
       zeroPixelTouchCount = 0;
-      firstZeroPixelTouchAt = 0;
+      lastZeroPixelTouchAt = 0;
       nativeSetTimeout(startZeroPixelRefresh, 0);
-    } else {
-      zeroPixelTouchCount = 1;
-      firstZeroPixelTouchAt = now;
     }
     return true;
   }
