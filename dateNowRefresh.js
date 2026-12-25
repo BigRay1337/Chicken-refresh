@@ -207,12 +207,12 @@
     }, 0);
   }
 
-  // Swipe up 30 px once to arm the 2.5 stationary-swipe sequence.
+  // Swipe up 30 px once to arm the 3.5 stationary-swipe sequence.
   // A small coordinate tolerance avoids losing taps to touchscreen jitter.
   const QUALIFYING_SWIPE_UP_PX = 30;
   const ZERO_PIXEL_TOLERANCE_PX = 8;
   const ZERO_PIXEL_TOUCH_WINDOW_MS = 700;
-  const REQUIRED_ZERO_PIXEL_TOUCHES = 2;
+  const REQUIRED_ZERO_PIXEL_TOUCHES = 3;
   let swipeStart = null;
   let activePointerId = null;
   let touchRefreshArmed = false;
@@ -241,8 +241,8 @@
       zeroPixelTouchCount = 0;
     }
 
-    // Two complete stationary swipes count as 2; starting the third is
-    // the halfway (0.5) swipe and triggers the frame refresh immediately.
+    // Three complete stationary taps count as 3; starting the fourth is
+    // the halfway (0.5) tap and triggers the frame refresh immediately.
     if (zeroPixelTouchCount >= REQUIRED_ZERO_PIXEL_TOUCHES) {
       touchRefreshArmed = false;
       zeroPixelTouchCount = 0;
