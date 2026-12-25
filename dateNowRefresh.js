@@ -207,8 +207,9 @@
     }, 0);
   }
 
-  // Swipe up 30 px once to arm the 3.5 stationary-swipe sequence.
-  // A small coordinate tolerance avoids losing taps to touchscreen jitter.
+  // Swipe up 30 px once to arm the 3.5 stationary-touch sequence.
+  // Three complete stationary taps are followed by a fourth touch-down
+  // (without lifting) to trigger the game-frame refresh.
   const QUALIFYING_SWIPE_UP_PX = 30;
   const ZERO_PIXEL_TOLERANCE_PX = 8;
   const ZERO_PIXEL_TOUCH_WINDOW_MS = 700;
@@ -241,8 +242,7 @@
       zeroPixelTouchCount = 0;
     }
 
-    // Three complete stationary taps count as 3; starting the fourth is
-    // the halfway (0.5) tap and triggers the frame refresh immediately.
+    // The fourth touch-down is the half tap (0.5) and refreshes immediately.
     if (zeroPixelTouchCount >= REQUIRED_ZERO_PIXEL_TOUCHES) {
       touchRefreshArmed = false;
       zeroPixelTouchCount = 0;
@@ -278,13 +278,8 @@
 
     zeroPixelTouchCount += 1;
     lastZeroPixelTouchAt = now;
-
-    if (zeroPixelTouchCount >= REQUIRED_ZERO_PIXEL_TOUCHES) {
-      touchRefreshArmed = false;
-      zeroPixelTouchCount = 0;
-      lastZeroPixelTouchAt = 0;
-      nativeSetTimeout(startZeroPixelRefresh, 0);
-    }
+    // Do not refresh on the third completed tap. The next touch-down is
+    // required to complete the requested 3.5-touch sequence.
     return true;
   }
 
