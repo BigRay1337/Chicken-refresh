@@ -5,15 +5,8 @@ function pageScript() {
     cbSetTimeoutChecked: false,
     cbPerformanceNowChecked: false,
     cbDateNowChecked: true,
-    cbRequestAnimationFrameChecked: true,
+    cbRequestAnimationFrameChecked: false,
   };
-
-  // Select the default fallback mode: "date" or "date".
-  const DATE_NOW_FALLBACK_SPEED = "-dateNowValue";
-  const DATE_NOW_FALLBACK_SPEEDS = Object.freeze([
-    "-dateNowValue",
-    "-dateNowValue",
-  ]);
 
   const originalClearInterval = window.clearInterval;
   const originalclearTimeout = window.clearTimeout;
@@ -137,20 +130,6 @@ function pageScript() {
     let dateNowValue = null;
     let previusDateNowValue = null;
 
-    const getDateNowFallbackRate = () => {
-      const mode = DATE_NOW_FALLBACK_SPEEDS.includes(DATE_NOW_FALLBACK_SPEED)
-        ? DATE_NOW_FALLBACK_SPEED
-        : "-dateNowValue";
-
-      switch (mode) {
-        case "-dateNowValue":
-          return -1;
-        case "-dateNowValue":
-        default:
-          return 1;
-      }
-    };
-
     Date.now = () => {
       const originalValue = originalDateNow();
 
@@ -159,9 +138,11 @@ function pageScript() {
       } else {
         const elapsed = originalValue - previusDateNowValue;
         const dateNowRate = speedConfig.cbDateNowChecked
-          ? -originalDateNow
-          : elapsed + Infinity - elapsed;
+          ? Number(speedConfig.speed) || 0
+          : Math.floor(0-dateNowValue);
 
+        // Keep dateNowValue continuously updated. The explicit 0 + form
+        // keeps the returned value numeric even when the Date.now speed is 0.
         dateNowValue += elapsed * dateNowRate;
       }
 
@@ -216,4 +197,4 @@ function pageScript() {
   })();
 }
 
-pageScript();geScript();;ript();;;;ipt();geScript();;ript();;;;ript();;;;;ript();;;;;;;;ript();;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;;
+pageScript();;);;cript();;);;);;
