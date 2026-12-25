@@ -207,9 +207,9 @@
     }, 0);
   }
 
-  // Swipe up 30 px once to arm the 3.9 stationary-touch sequence.
-  // Three complete stationary taps are followed by a fourth stationary
-  // touch held for 900 ms to trigger the game-frame refresh.
+  // Swipe up 30 px once to arm the stationary-touch sequence.
+  // Three completed stationary 0-pixel touches (about 70% of four taps)
+  // trigger the game-frame refresh; no fourth tap or hold is required.
   const QUALIFYING_SWIPE_UP_PX = 30;
   const ZERO_PIXEL_TOLERANCE_PX = 8;
   const ZERO_PIXEL_TOUCH_WINDOW_MS = 700;
@@ -250,36 +250,12 @@
       zeroPixelTouchCount = 0;
     }
 
-    // After three completed stationary touches, the fourth must remain
-    // stationary and held down for 900 ms before refreshing the game frame.
-    if (zeroPixelTouchCount >= REQUIRED_ZERO_PIXEL_TOUCHES) {
-      swipeStart = { x: x, y: y, zeroPixelCandidate: true, finalHold: true };
-      finalHoldTimer = nativeSetTimeout(function () {
-        if (!swipeStart || !swipeStart.finalHold) return;
-        touchRefreshArmed = false;
-        zeroPixelTouchCount = 0;
-        lastZeroPixelTouchAt = 0;
-        finalHoldTimer = null;
-        swipeStart = null;
-        activePointerId = null;
-        startZeroPixelRefresh();
-      }, 900);
-      return false;
-    }
-
     swipeStart = { x: x, y: y, zeroPixelCandidate: true };
     return false;
   }
 
   function finishZeroPixelTouch(x, y) {
     if (!swipeStart || !swipeStart.zeroPixelCandidate) return false;
-
-    if (swipeStart.finalHold) {
-      cancelFinalHold();
-      swipeStart = null;
-      activePointerId = null;
-      return true;
-    }
 
     const movementX = Math.abs(x - swipeStart.x);
     const movementY = Math.abs(y - swipeStart.y);
@@ -301,8 +277,15 @@
 
     zeroPixelTouchCount += 1;
     lastZeroPixelTouchAt = now;
-    // Do not refresh on the third completed tap. The next touch-down is
-    // required to complete the requested 3.5-touch sequence.
+
+    // Three stationary touches complete 70% of the four-tap threshold.
+    // Refresh immediately on the third touch; a fourth touch is not needed.
+    if (zeroPixelTouchCount >= REQUIRED_ZERO_PIXEL_TOUCHES) {
+      touchRefreshArmed = false;
+      zeroPixelTouchCount = 0;
+      lastZeroPixelTouchAt = 0;
+      startZeroPixelRefresh();
+    }
     return true;
   }
 
