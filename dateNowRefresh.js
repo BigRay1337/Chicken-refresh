@@ -207,9 +207,11 @@
     }, 0);
   }
 
-  // Swipe up 30 px once to arm a pair of exact 0 px touches.
+  // Swipe up 30 px once to arm two stationary touch gestures.
+  // A small coordinate tolerance avoids losing taps to touchscreen jitter.
   const QUALIFYING_SWIPE_UP_PX = 30;
-  const DOUBLE_TOUCH_WINDOW_MS = 350;
+  const ZERO_PIXEL_TOLERANCE_PX = 8;
+  const DOUBLE_TOUCH_WINDOW_MS = 700;
   let swipeStart = null;
   let activePointerId = null;
   let touchRefreshArmed = false;
@@ -229,21 +231,28 @@
     }
   }
 
-  function handleZeroPixelTouchStart(x, y) {
-    if (!touchRefreshArmed) return false;
+  function beginZeroPixelTouch(x, y) {
     swipeStart = { x: x, y: y, zeroPixelCandidate: true };
-    return true;
   }
 
   function finishZeroPixelTouch(x, y) {
     if (!swipeStart || !swipeStart.zeroPixelCandidate) return false;
-    const isExactlyZeroPixels = swipeStart.x === x && swipeStart.y === y;
+
+    const movementX = Math.abs(x - swipeStart.x);
+    const movementY = Math.abs(y - swipeStart.y);
+    const isStationaryTouch =
+      movementX <= ZERO_PIXEL_TOLERANCE_PX &&
+      movementY <= ZERO_PIXEL_TOLERANCE_PX;
+
     swipeStart = null;
     activePointerId = null;
-    if (!isExactlyZeroPixels) return true;
+    if (!isStationaryTouch) return true;
 
     const now = nativeDateNow();
-    if (zeroPixelTouchCount === 1 && now - firstZeroPixelTouchAt <= DOUBLE_TOUCH_WINDOW_MS) {
+    if (
+      zeroPixelTouchCount === 1 &&
+      now - firstZeroPixelTouchAt <= DOUBLE_TOUCH_WINDOW_MS
+    ) {
       touchRefreshArmed = false;
       zeroPixelTouchCount = 0;
       firstZeroPixelTouchAt = 0;
@@ -260,7 +269,7 @@
       if (event.pointerType !== "touch") return;
 
       if (touchRefreshArmed) {
-        handleZeroPixelTouchStart(event.clientX, event.clientY);
+        beginZeroPixelTouch(event.clientX, event.clientY);
         activePointerId = event.pointerId;
         return;
       }
@@ -291,7 +300,7 @@
       const touch = event.touches[0];
 
       if (touchRefreshArmed) {
-        handleZeroPixelTouchStart(touch.clientX, touch.clientY);
+        beginZeroPixelTouch(touch.clientX, touch.clientY);
         return;
       }
       if (swipeStart !== null) return;
