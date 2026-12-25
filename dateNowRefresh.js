@@ -208,13 +208,13 @@
   }
 
   // Swipe up 30 px once to arm the stationary-touch sequence.
-  // Three completed stationary 0-pixel touches (about 70% of four taps)
-  // trigger the game-frame refresh; no fourth tap or hold is required.
+  // Three completed stationary 0-pixel touches are followed by a fourth
+  // stationary touch. Refresh 120 ms into its hold (20% of the former 600 ms hold).
   const QUALIFYING_SWIPE_UP_PX = 30;
   const ZERO_PIXEL_TOLERANCE_PX = 8;
   const ZERO_PIXEL_TOUCH_WINDOW_MS = 700;
   const REQUIRED_ZERO_PIXEL_TOUCHES = 3;
-  const FINAL_ZERO_PIXEL_HOLD_MS = 600;
+  const FINAL_ZERO_PIXEL_HOLD_MS = 120;
   let swipeStart = null;
   let activePointerId = null;
   let touchRefreshArmed = false;
