@@ -208,18 +208,19 @@
   }
 
   // Swipe up 30 px once to arm the stationary-touch sequence.
-  // Three completed stationary 0-pixel touches are followed by a fourth
-  // stationary touch. Refresh 120 ms into its hold (20% of the former 600 ms hold).
+  // Three completed stationary 0-pixel touches are followed by a fourth.
+  // Refresh 10% into the fourth hold, using the average duration of the first three.
   const QUALIFYING_SWIPE_UP_PX = 30;
   const ZERO_PIXEL_TOLERANCE_PX = 8;
   const ZERO_PIXEL_TOUCH_WINDOW_MS = 700;
   const REQUIRED_ZERO_PIXEL_TOUCHES = 3;
-  const FINAL_ZERO_PIXEL_HOLD_MS = 120;
+  const FINAL_ZERO_PIXEL_HOLD_FRACTION = 0.10;
   let swipeStart = null;
   let activePointerId = null;
   let touchRefreshArmed = false;
   let zeroPixelTouchCount = 0;
   let lastZeroPixelTouchAt = 0;
+  let zeroPixelTouchDurationTotal = 0;
   let finalHoldTimer = null;
 
   function cancelFinalHold() {
@@ -239,13 +240,16 @@
       touchRefreshArmed = true;
       zeroPixelTouchCount = 0;
       lastZeroPixelTouchAt = 0;
+      zeroPixelTouchDurationTotal = 0;
     }
   }
 
   function beginZeroPixelTouch(x, y) {
     if (zeroPixelTouchCount >= REQUIRED_ZERO_PIXEL_TOUCHES) {
       cancelFinalHold();
-      swipeStart = { x: x, y: y, finalHold: true };
+      const averageTouchDuration = zeroPixelTouchDurationTotal / REQUIRED_ZERO_PIXEL_TOUCHES;
+      const finalHoldDelay = averageTouchDuration * FINAL_ZERO_PIXEL_HOLD_FRACTION;
+      swipeStart = { x: x, y: y, finalHold: true, startedAt: nativeDateNow() };
       finalHoldTimer = nativeSetTimeout(function () {
         if (!swipeStart || !swipeStart.finalHold) return;
         swipeStart = null;
@@ -253,8 +257,9 @@
         touchRefreshArmed = false;
         zeroPixelTouchCount = 0;
         lastZeroPixelTouchAt = 0;
+        zeroPixelTouchDurationTotal = 0;
         startZeroPixelRefresh();
-      }, FINAL_ZERO_PIXEL_HOLD_MS);
+      }, finalHoldDelay);
       return true;
     }
 
@@ -296,8 +301,10 @@
       now - lastZeroPixelTouchAt > ZERO_PIXEL_TOUCH_WINDOW_MS
     ) {
       zeroPixelTouchCount = 0;
+      zeroPixelTouchDurationTotal = 0;
     }
 
+    zeroPixelTouchDurationTotal += Math.max(0, now - swipeStart.startedAt);
     zeroPixelTouchCount += 1;
     lastZeroPixelTouchAt = now;
 
