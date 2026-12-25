@@ -311,8 +311,8 @@
       if (event.pointerType !== "touch") return;
 
       if (touchRefreshArmed) {
-        const refreshTriggered = beginZeroPixelTouch(event.clientX, event.clientY);
-        activePointerId = refreshTriggered ? null : event.pointerId;
+        beginZeroPixelTouch(event.clientX, event.clientY);
+        activePointerId = event.pointerId;
         return;
       }
       if (swipeStart !== null) return;
