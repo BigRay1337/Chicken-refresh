@@ -207,17 +207,15 @@
     }, 0);
   }
 
-  // Swipe up 30 px once to arm the stationary-touch sequence.
-  // Three completed stationary 0-pixel touches are followed by a fourth.
+  // Three completed stationary taps are followed by a fourth tap.
   // Refresh 10% into the fourth hold, using the average duration of the first three.
-  const QUALIFYING_SWIPE_UP_PX = 30;
   const ZERO_PIXEL_TOLERANCE_PX = 8;
   const ZERO_PIXEL_TOUCH_WINDOW_MS = 700;
   const REQUIRED_ZERO_PIXEL_TOUCHES = 3;
   const FINAL_ZERO_PIXEL_HOLD_FRACTION = 0.10;
   let swipeStart = null;
   let activePointerId = null;
-  let touchRefreshArmed = false;
+  let touchRefreshArmed = true;
   let zeroPixelTouchCount = 0;
   let lastZeroPixelTouchAt = 0;
   let zeroPixelTouchDurationTotal = 0;
@@ -227,20 +225,6 @@
     if (finalHoldTimer !== null) {
       window.clearTimeout(finalHoldTimer);
       finalHoldTimer = null;
-    }
-  }
-
-  function finishSwipe(currentX, currentY) {
-    if (!swipeStart) return;
-    const upwardDistance = swipeStart.y - currentY;
-    swipeStart = null;
-    activePointerId = null;
-
-    if (upwardDistance >= QUALIFYING_SWIPE_UP_PX) {
-      touchRefreshArmed = true;
-      zeroPixelTouchCount = 0;
-      lastZeroPixelTouchAt = 0;
-      zeroPixelTouchDurationTotal = 0;
     }
   }
 
@@ -319,13 +303,7 @@
     window.addEventListener("pointerdown", function (event) {
       if (event.pointerType !== "touch") return;
 
-      if (touchRefreshArmed) {
-        beginZeroPixelTouch(event.clientX, event.clientY);
-        activePointerId = event.pointerId;
-        return;
-      }
-      if (swipeStart !== null) return;
-      swipeStart = { x: event.clientX, y: event.clientY };
+      beginZeroPixelTouch(event.clientX, event.clientY);
       activePointerId = event.pointerId;
     }, { capture: true, passive: true });
 
@@ -344,11 +322,7 @@
 
     window.addEventListener("pointerup", function (event) {
       if (event.pointerType !== "touch" || event.pointerId !== activePointerId) return;
-      if (swipeStart && (swipeStart.zeroPixelCandidate || swipeStart.finalHold)) {
-        finishZeroPixelTouch(event.clientX, event.clientY);
-      } else {
-        finishSwipe(event.clientX, event.clientY);
-      }
+      finishZeroPixelTouch(event.clientX, event.clientY);
     }, { capture: true, passive: true });
 
     window.addEventListener("pointercancel", function (event) {
@@ -364,12 +338,7 @@
       if (!event.touches.length) return;
       const touch = event.touches[0];
 
-      if (touchRefreshArmed) {
-        beginZeroPixelTouch(touch.clientX, touch.clientY);
-        return;
-      }
-      if (swipeStart !== null) return;
-      swipeStart = { x: touch.clientX, y: touch.clientY };
+      beginZeroPixelTouch(touch.clientX, touch.clientY);
     }, { capture: true, passive: true });
 
     window.addEventListener("touchmove", function (event) {
@@ -388,11 +357,7 @@
     window.addEventListener("touchend", function (event) {
       if (!swipeStart || !event.changedTouches.length) return;
       const touch = event.changedTouches[0];
-      if (swipeStart.zeroPixelCandidate || swipeStart.finalHold) {
-        finishZeroPixelTouch(touch.clientX, touch.clientY);
-      } else {
-        finishSwipe(touch.clientX, touch.clientY);
-      }
+      finishZeroPixelTouch(touch.clientX, touch.clientY);
     }, { capture: true, passive: true });
 
     window.addEventListener("touchcancel", function () {
