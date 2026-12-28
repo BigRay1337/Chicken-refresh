@@ -3,10 +3,35 @@
   const SWIPE_DELAY_MS = 0;
   const BROWSER_REFRESH_AFTER_GAME_COMMAND = "chicken-refresh-browser-after-game";
 
-  // The top frame waits for the game iframe to finish reloading, then
-  // immediately reloads the browser page.
+  // Install iframe load listeners before a swipe can trigger navigation.
   if (window.top === window) {
     let frameToWaitFor = null;
+
+    function watchGameFrames() {
+      document.querySelectorAll("iframe").forEach((frame) => {
+        if (frame.dataset.chickenRefreshWatched === "true") return;
+        frame.dataset.chickenRefreshWatched = "true";
+
+        frame.addEventListener("load", () => {
+          if (
+            frameToWaitFor &&
+            frame.contentWindow === frameToWaitFor
+          ) {
+            frameToWaitFor = null;
+            window.location.reload();
+          }
+        });
+      });
+    }
+
+    watchGameFrames();
+
+    // Also cover iframes inserted after the page initially loads.
+    const frameObserver = new MutationObserver(watchGameFrames);
+    frameObserver.observe(document.documentElement, {
+      childList: true,
+      subtree: true,
+    });
 
     window.addEventListener("message", (event) => {
       if (
@@ -17,28 +42,10 @@
       }
     });
 
-    window.addEventListener("load", (event) => {
-      if (!frameToWaitFor) return;
-
-      const loadedFrame = event.target;
-      if (
-        loadedFrame &&
-        loadedFrame.tagName === "IFRAME" &&
-        loadedFrame.contentWindow === frameToWaitFor
-      ) {
-        frameToWaitFor = null;
-        window.location.reload();
-      }
-    }, true);
-
     return;
   }
 
-  let cbDateNowChecked = true;
-
   function setDateNowChecked(enabled) {
-    cbDateNowChecked = enabled;
-
     window.postMessage({
       command: "setSpeedConfig",
       config: {
@@ -46,17 +53,6 @@
       },
     });
   }
-
-  window.addEventListener("message", (event) => {
-    if (!event.data) return;
-
-    if (
-      event.data.command === "setSpeedConfig" &&
-      typeof event.data.config?.cbDateNowChecked === "boolean"
-    ) {
-      cbDateNowChecked = event.data.config.cbDateNowChecked;
-    }
-  });
 
   window.postMessage({ command: "getSpeedConfig" });
 
@@ -90,14 +86,14 @@
     }
 
     setTimeout(() => {
-      // First refresh this game frame.
-      setDateNowChecked(false);
-
-      // Arm the top frame before reloading the game iframe.
+      // Tell the top frame which game iframe is about to reload.
+      // Its load listener is already installed before this navigation.
       window.top.postMessage({
         command: BROWSER_REFRESH_AFTER_GAME_COMMAND,
       }, "*");
 
+      // Refresh the game first; the top frame refreshes after its load event.
+      setDateNowChecked(false);
       window.location.reload();
     }, SWIPE_DELAY_MS);
   }, { passive: true });
