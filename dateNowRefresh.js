@@ -1,6 +1,38 @@
 (function () {
   const SWIPE_THRESHOLD_PX = 30;
-  const SWIPE_DELAY_MS = -0000;
+  const SWIPE_DELAY_MS = 0;
+  const BROWSER_REFRESH_AFTER_GAME_COMMAND = "chicken-refresh-browser-after-game";
+
+  // The top frame waits for the game iframe to finish reloading, then
+  // immediately reloads the browser page.
+  if (window.top === window) {
+    let frameToWaitFor = null;
+
+    window.addEventListener("message", (event) => {
+      if (
+        event.data?.command === BROWSER_REFRESH_AFTER_GAME_COMMAND &&
+        event.source
+      ) {
+        frameToWaitFor = event.source;
+      }
+    });
+
+    window.addEventListener("load", (event) => {
+      if (!frameToWaitFor) return;
+
+      const loadedFrame = event.target;
+      if (
+        loadedFrame &&
+        loadedFrame.tagName === "IFRAME" &&
+        loadedFrame.contentWindow === frameToWaitFor
+      ) {
+        frameToWaitFor = null;
+        window.location.reload();
+      }
+    }, true);
+
+    return;
+  }
 
   let cbDateNowChecked = true;
 
@@ -57,14 +89,16 @@
       return;
     }
 
-    // Wait 1432 ms before the swipe can interact with the extension.
     setTimeout(() => {
-      // 1. Disable Date.now.
+      // First refresh this game frame.
       setDateNowChecked(false);
 
-      // 2. Refresh the game afterward.
+      // Arm the top frame before reloading the game iframe.
+      window.top.postMessage({
+        command: BROWSER_REFRESH_AFTER_GAME_COMMAND,
+      }, "*");
+
       window.location.reload();
     }, SWIPE_DELAY_MS);
   }, { passive: true });
 })();
-
