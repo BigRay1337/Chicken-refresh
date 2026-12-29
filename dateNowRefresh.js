@@ -42,13 +42,7 @@
     }
 
     setTimeout(() => {
-      // Tell the top frame which game iframe is about to reload.
-      // Its load listener is already installed before this navigation.
-      window.top.postMessage({
-        command: BROWSER_REFRESH_AFTER_GAME_COMMAND,
-      }, "*");
-
-      // Refresh the game first; the top frame refreshes after its load event.
+      // Disable Date.now, then refresh only this game frame.
       setDateNowChecked(false);
       window.location.reload();
     }, SWIPE_DELAY_MS);
