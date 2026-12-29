@@ -1,50 +1,6 @@
 (function () {
   const SWIPE_THRESHOLD_PX = 30;
   const SWIPE_DELAY_MS = 0;
-  const BROWSER_REFRESH_AFTER_GAME_COMMAND = "chicken-refresh-browser-after-game";
-
-  // Install iframe load listeners before a swipe can trigger navigation.
-  if (window.top === window) {
-    let frameToWaitFor = null;
-
-    function watchGameFrames() {
-      document.querySelectorAll("iframe").forEach((frame) => {
-        if (frame.dataset.chickenRefreshWatched === "true") return;
-        frame.dataset.chickenRefreshWatched = "true";
-
-        frame.addEventListener("load", () => {
-          if (
-            frameToWaitFor &&
-            frame.contentWindow === frameToWaitFor
-          ) {
-            frameToWaitFor = null;
-            window.location.reload();
-          }
-        });
-      });
-    }
-
-    watchGameFrames();
-
-    // Also cover iframes inserted after the page initially loads.
-    const frameObserver = new MutationObserver(watchGameFrames);
-    frameObserver.observe(document.documentElement, {
-      childList: true,
-      subtree: true,
-    });
-
-    window.addEventListener("message", (event) => {
-      if (
-        event.data?.command === BROWSER_REFRESH_AFTER_GAME_COMMAND &&
-        event.source
-      ) {
-        frameToWaitFor = event.source;
-      }
-    });
-
-    return;
-  }
-
   function setDateNowChecked(enabled) {
     window.postMessage({
       command: "setSpeedConfig",
