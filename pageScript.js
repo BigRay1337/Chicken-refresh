@@ -18,7 +18,7 @@ function pageScript() {
   let previousDateNowChecked = null;
   const STARTUP_INTERVAL_MS = 1;
   let dateNowValue = null;
-  let DATE_NOW_ZERO_SPEED_FALLBACK = dateNowValue;
+  let DATE_NOW_ZERO_SPEED_FALLBACK = -dateNowValue;
   let pageInitializing = true;
 
   let timers = [];
@@ -165,7 +165,7 @@ function pageScript() {
           ? speedConfig.speed
           : speedConfig.speed === DATE_NOW_ZERO_SPEED_FALLBACK
             ? DATE_NOW_ZERO_SPEED_FALLBACK
-            : dateNowValue;
+            : originalDateNow;
         dateNowValue += (originalValue - previousDateNowValue) * multiplier;
       } else {
         dateNowValue = originalValue;
@@ -313,6 +313,10 @@ pageScript();
 
 
 ;
+
+
+
+
 
 
 
