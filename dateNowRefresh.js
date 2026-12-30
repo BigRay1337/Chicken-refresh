@@ -21,18 +21,29 @@
     let shouldRestore = false;
     try {
       shouldRestore = sessionStorage.getItem(DATE_NOW_REFRESH_PENDING_KEY) === "1";
-      if (shouldRestore) sessionStorage.removeItem(DATE_NOW_REFRESH_PENDING_KEY);
     } catch (_) {}
 
     if (!shouldRestore) return;
 
+    let restoreStarted = false;
     const restore = () => {
-      // Restore Date.now after the refreshed game document has loaded.
-      setDateNowChecked(true);
+      if (restoreStarted) return;
+      restoreStarted = true;
+
+      // Reapply the frozen Date.now state on the refreshed document first.
+      setDateNowChecked(false);
+
+      // Re-enable Date.now only after the configured delay has elapsed.
+      setTimeout(() => {
+        setDateNowChecked(true);
+        try {
+          sessionStorage.removeItem(DATE_NOW_REFRESH_PENDING_KEY);
+        } catch (_) {}
+      }, DATE_NOW_REENABLE_DELAY_MS);
     };
 
     if (document.readyState === "complete") {
-      setTimeout(restore, DATE_NOW_REENABLE_DELAY_MS);
+      setTimeout(restore, 0);
     } else {
       window.addEventListener("load", restore, { once: true });
     }
